@@ -19,13 +19,10 @@ export function LandingView() {
             <a href="#how" className="hover:text-foreground">How it works</a>
             <a href="#agent" className="hover:text-foreground">The agent</a>
             <a href="#canvas" className="hover:text-foreground">Flow canvas</a>
-            <button onClick={() => navigate("/docs")} className="hover:text-foreground">Documentation</button>
+            <button onClick={() => navigate("/docs")} className="hover:text-foreground">Docs</button>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
-            <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/docs")}>
-              Documentation
-            </Button>
             <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/s/marigold-market")}>
               Demo shop
             </Button>
