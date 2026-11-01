@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String?
+  passwordHash String?
+  provider     String       @default("email") // email | google-demo
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  sessions     Session[]
+  memberships  ShopMember[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+// v1: one owner per shop; memberships table doubles as user_roles
+model ShopMember {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("owner") // owner | staff
+  createdAt DateTime @default(now())
+
+  @@unique([shopId, userId])
+}
+
+// ── Shop & catalog ──────────────────────────────────────────────────────────
+
+model Shop {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  tagline         String?
+  about           String?
+  address         String?
+  hours           String?
+  whatsappNumber  String?
+  whatsappStatus  String   @default("disconnected") // disconnected | pending | connected
+  currency        String   @default("USD")
+  accent          String   @default("marigold") // theme accent key
+  published       Boolean  @default(false)
+  onboardingStep  Int      @default(0)
+  onboardingDone  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  members       ShopMember[]
+  products      Product[]
+  agentProfile  AgentProfile?
+  flows         Flow[]
+  conversations Conversation[]
+  orders        Order[]
+  sheets        Sheet[]
+  whatsappEvents WhatsappEvent[]
+  outbound      OutboundMessage[]
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  price       Float
+  imageUrl    String?
+  category    String?
+  stock       Int      @default(20)
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ── Agent brain ─────────────────────────────────────────────────────────────
+
+model AgentProfile {
+  id           String   @id @default(cuid())
+  shopId       String   @unique
+  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  enabled      Boolean  @default(true)
+  tone         String   @default("warm")     // warm | playful | concise | formal
+  greeting     String   @default("Hi! Welcome to our shop 👋 How can I help you today?")
+  businessFacts String  @default("")
+  faq          String   @default("[]")        // JSON: [{ q, a }]
+  handoffRules String   @default("If the customer asks for a human, sounds upset, or asks something you cannot answer from the provided info, hand off to the owner.")
+  modelName    String   @default("glm-4.6")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ── Flow canvas ─────────────────────────────────────────────────────────────
+
+model Flow {
+  id     String  @id @default(cuid())
+  shopId String
+  shop   Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name   String  @default("Main flow")
+  active Boolean @default(true)
+  nodes  String  @default("[]") // JSON
+  edges  String  @default("[]") // JSON
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ── Conversations & messages ────────────────────────────────────────────────
+
+model Conversation {
+  id            String   @id @default(cuid())
+  shopId        String
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerName  String
+  customerPhone String
+  channel       String   @default("whatsapp") // whatsapp | test
+  status        String   @default("agent")    // agent | needs_owner | owner
+  handoffReason String?
+  unreadForOwner Int     @default(0)
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  messages Message[]
+  orders   Order[]
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String   // customer | agent | owner | system
+  content        String
+  meta           String?  // JSON: agent trace (knowledge used, tool calls, handoff), delivery state
+  createdAt      DateTime @default(now())
+}
+
+// ── Orders ──────────────────────────────────────────────────────────────────
+
+model Order {
+  id             String   @id @default(cuid())
+  shopId         String
+  shop           Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  customerName   String
+  customerPhone  String?
+  items          String   // JSON: [{ productId, name, qty, price }]
+  total          Float
+  status         String   @default("new") // new | confirmed | fulfilled | cancelled
+  source         String   @default("chat") // chat | site
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ── WhatsApp pipeline (durable inbox) ───────────────────────────────────────
+
+model WhatsappEvent {
+  id                String   @id @default(cuid())
+  shopId            String?
+  shop              Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  providerMessageId String   @unique // idempotency key
+  payload           String   // raw webhook payload, stored before processing
+  status            String   @default("received") // received | processed | failed | duplicate
+  error             String?
+  receivedAt        DateTime @default(now())
+}
+
+model OutboundMessage {
+  id                String   @id @default(cuid())
+  shopId            String
+  shop              Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  conversationId    String
+  provider          String   @default("simulated") // simulated | meta
+  providerMessageId String?
+  state             String   @default("queued")    // queued | sent | delivered | read | failed
+  body              String
+  createdAt         DateTime @default(now())
+}
+
+// ── Google Sheets (simulated connector, server-only access) ─────────────────
+
+model Sheet {
+  id      String @id @default(cuid())
+  shopId  String
+  shop    Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name    String
+  columns String // JSON: ["SKU", "Product", "Stock", "Price"]
+  rows    SheetRow[]
+}
+
+model SheetRow {
+  id       String  @id @default(cuid())
+  sheetId  String
+  sheet    Sheet   @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  rowIndex Int
+  cells    String  // JSON array of cell values
+}

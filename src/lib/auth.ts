@@ -1,0 +1,85 @@
+import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { cookies } from "next/headers";
+import { db } from "@/lib/db";
+
+export const SESSION_COOKIE = "sf_session";
+const SESSION_DAYS = 30;
+
+export function hashPassword(pw: string) {
+  return createHash("sha256").update(`shopflow::${pw}`).digest("hex");
+}
+
+export function verifyPassword(pw: string, hash: string | null) {
+  if (!hash) return false;
+  const a = Buffer.from(hashPassword(pw));
+  const b = Buffer.from(hash);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export async function createSession(userId: string) {
+  const token = randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
+  await db.session.create({ data: { token, userId, expiresAt } });
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    expires: expiresAt,
+  });
+  return token;
+}
+
+export async function destroySession() {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await db.session.deleteMany({ where: { token } });
+    jar.delete(SESSION_COOKIE);
+  }
+}
+
+export async function getSessionUser() {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const session = await db.session.findUnique({
+    where: { token },
+    include: { user: true },
+  });
+  if (!session || session.expiresAt < new Date()) return null;
+  return session.user;
+}
+
+/** The user's first shop (v1: one owner, one shop). */
+export async function getShopForUser(userId: string) {
+  const membership = await db.shopMember.findFirst({
+    where: { userId },
+    include: { shop: { include: { agentProfile: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  return membership?.shop ?? null;
+}
+
+export type AuthContext = {
+  user: { id: string; email: string; name: string | null };
+  shop: Awaited<ReturnType<typeof getShopForUser>>;
+};
+
+export async function requireUser() {
+  const user = await getSessionUser();
+  if (!user) return null;
+  return { id: user.id, email: user.email, name: user.name };
+}
+
+export async function requireShopContext(): Promise<AuthContext | null> {
+  const user = await getSessionUser();
+  if (!user) return null;
+  const shop = await getShopForUser(user.id);
+  if (!shop) return null;
+  return { user: { id: user.id, email: user.email, name: user.name }, shop };
+}
+
+export function jsonError(message: string, status = 400) {
+  return Response.json({ error: message }, { status });
+}

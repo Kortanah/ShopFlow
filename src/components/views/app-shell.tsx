@@ -1,0 +1,268 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTheme } from "next-themes";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Wordmark, LogoMark } from "@/components/brand";
+import { useSession } from "@/components/session";
+import { api } from "@/lib/client";
+import { navigate } from "@/lib/router";
+import {
+  LayoutDashboard,
+  Store,
+  Inbox,
+  ClipboardList,
+  Bot,
+  Workflow,
+  PlugZap,
+  Settings,
+  Moon,
+  Sun,
+  LogOut,
+  Menu,
+  ExternalLink,
+} from "lucide-react";
+import { DashboardView } from "@/components/views/dashboard";
+import { InboxView } from "@/components/views/inbox";
+import { OrdersView } from "@/components/views/orders";
+import { AgentBrainView } from "@/components/views/agent-brain";
+import { FlowCanvasView } from "@/components/views/flow-canvas";
+import { ShopBuilderView } from "@/components/views/shop-builder";
+import { IntegrationsView } from "@/components/views/integrations";
+import { SettingsView } from "@/components/views/settings";
+
+type DashboardData = {
+  stats: { needsYou: number; agentEnabled: boolean; ordersToday: number; chatsToday: number; revenueToday: number; messagesToday: number };
+  shop: { name: string; slug: string; published: boolean; whatsappStatus: string };
+};
+
+const NAV = [
+  { key: "", label: "Dashboard", icon: LayoutDashboard },
+  { key: "inbox", label: "Inbox", icon: Inbox, badge: "needsYou" as const },
+  { key: "orders", label: "Orders", icon: ClipboardList },
+  { key: "agent", label: "Agent brain", icon: Bot },
+  { key: "flow", label: "Flow canvas", icon: Workflow },
+  { key: "shop", label: "Shop builder", icon: Store },
+  { key: "integrations", label: "Integrations", icon: PlugZap },
+  { key: "settings", label: "Settings", icon: Settings },
+];
+
+export function AppShell({ route }: { route: string }) {
+  const { user, shop, loading } = useSession();
+  const [dash, setDash] = useState<DashboardData | null>(null);
+  const [mobileMore, setMobileMore] = useState(false);
+
+  const sub = useMemo(() => route.replace(/^\/app\/?/, ""), [route]);
+  const refreshDash = useCallback(async () => {
+    try {
+      setDash(await api.get<DashboardData>("/api/dashboard"));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (user && shop) refreshDash();
+  }, [user, shop, sub, refreshDash]);
+
+  useEffect(() => {
+    const t = setInterval(refreshDash, 25000);
+    return () => clearInterval(t);
+  }, [refreshDash]);
+
+  useEffect(() => {
+    if (!loading && !user) navigate("/auth");
+    if (!loading && user && !shop) navigate("/onboarding");
+  }, [loading, user, shop]);
+
+  if (loading || !user || !shop) {
+    return (
+      <div className="min-h-screen grid place-items-center bg-background">
+        <div className="flex flex-col items-center gap-4 animate-pulse">
+          <LogoMark size={52} />
+          <p className="text-sm text-muted-foreground">Opening your shop…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const needsYou = dash?.stats.needsYou ?? 0;
+  const activeItem = NAV.find((n) => n.key === sub) ?? NAV[0];
+
+  const navItem = (item: (typeof NAV)[number], onClick?: () => void) => {
+    const badgeCount = item.badge === "needsYou" ? needsYou : 0;
+    const active = item.key === sub;
+    return (
+      <button
+        key={item.key}
+        onClick={() => {
+          navigate(`/app/${item.key}`);
+          onClick?.();
+        }}
+        className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+          active ? "bg-canopy text-canopy-foreground shadow-chunky" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+        }`}
+      >
+        <item.icon className={`size-[18px] shrink-0 ${active ? "" : "opacity-80"}`} />
+        <span className="flex-1 text-left">{item.label}</span>
+        {badgeCount > 0 && (
+          <span className="rounded-full bg-marigold px-2 py-0.5 text-[11px] font-bold text-marigold-foreground">{badgeCount}</span>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[264px_1fr]">
+      {/* ── Desktop sidebar ── */}
+      <aside className="sticky top-0 hidden h-screen flex-col border-r bg-sidebar px-4 py-5 lg:flex">
+        <button onClick={() => navigate("/app")} className="mb-6 px-2 text-left">
+          <Wordmark size={34} />
+        </button>
+        <nav className="flex flex-1 flex-col gap-1" aria-label="Main">
+          {NAV.slice(0, 6).map((n) => navItem(n))}
+        </nav>
+        <div className="mt-4 flex flex-col gap-1 border-t pt-4">
+          {NAV.slice(6).map((n) => navItem(n))}
+          <UserCard />
+        </div>
+      </aside>
+
+      {/* ── Main column ── */}
+      <div className="flex min-h-screen flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur md:px-8">
+          <div className="lg:hidden">
+            <Sheet open={mobileMore} onOpenChange={setMobileMore}>
+              <SheetTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="Open menu">
+                  <Menu className="size-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 p-4">
+                <SheetTitle className="mb-4">
+                  <Wordmark size={32} />
+                </SheetTitle>
+                <nav className="flex flex-col gap-1">
+                  {NAV.map((n) => navItem(n, () => setMobileMore(false)))}
+                </nav>
+              </SheetContent>
+            </Sheet>
+          </div>
+          <div className="flex-1">
+            <h1 className="font-heading text-lg font-bold leading-tight">{activeItem.label}</h1>
+            <p className="hidden text-xs text-muted-foreground sm:block">
+              {shop.name} · {shop.published ? "mini shop live" : "mini shop unpublished"}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="hidden gap-2 sm:inline-flex"
+            onClick={() => navigate(`/s/${shop.slug}`)}
+          >
+            <ExternalLink className="size-3.5" />
+            View shop
+          </Button>
+          <AgentStatusChip enabled={dash?.stats.agentEnabled ?? false} />
+          <ThemeToggle />
+        </header>
+
+        <main className="flex-1 px-4 py-6 md:px-8">
+          <PageView sub={sub} dash={dash} refreshDash={refreshDash} />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function PageView({ sub, dash, refreshDash }: { sub: string; dash: DashboardData | null; refreshDash: () => Promise<void> }) {
+  switch (sub) {
+    case "":
+      return <DashboardView dash={dash} refreshDash={refreshDash} />;
+    case "inbox":
+      return <InboxView />;
+    case "orders":
+      return <OrdersView />;
+    case "agent":
+      return <AgentBrainView />;
+    case "flow":
+      return <FlowCanvasView />;
+    case "shop":
+      return <ShopBuilderView />;
+    case "integrations":
+      return <IntegrationsView />;
+    case "settings":
+      return <SettingsView />;
+    default:
+      return (
+        <div className="rounded-2xl border bg-card p-10 text-center shadow-chunky">
+          <p className="font-heading text-lg font-bold">Page not found</p>
+          <Button className="mt-4" onClick={() => navigate("/app")}>
+            Back to dashboard
+          </Button>
+        </div>
+      );
+  }
+}
+
+function UserCard() {
+  const { user, setSession } = useSession();
+  if (!user) return null;
+  return (
+    <div className="mt-2 flex items-center gap-2.5 rounded-xl border bg-card p-2.5">
+      <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-canopy font-heading text-sm font-bold text-canopy-foreground">
+        {(user.name ?? user.email).slice(0, 1).toUpperCase()}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold leading-tight">{user.name ?? "Shop owner"}</p>
+        <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+      </div>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8 shrink-0"
+        aria-label="Sign out"
+        onClick={async () => {
+          await api.post("/api/auth/logout");
+          setSession({ user: null, shop: null });
+          navigate("/");
+        }}
+      >
+        <LogOut className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+function AgentStatusChip({ enabled }: { enabled: boolean }) {
+  return (
+    <Badge
+      variant="outline"
+      className={`hidden gap-1.5 rounded-full px-3 py-1.5 md:inline-flex ${
+        enabled ? "border-transparent bg-canopy text-canopy-foreground" : "border-marigold/40 bg-marigold/15 text-marigold-foreground"
+      }`}
+    >
+      <span className={`size-2 rounded-full ${enabled ? "bg-marigold" : "bg-warning"}`} />
+      {enabled ? "Agent on duty" : "Agent paused"}
+    </Badge>
+  );
+}
+
+/** CSS-driven dark mode toggle — no hydration state needed. */
+export function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  return (
+    <Button
+      variant="outline"
+      size="icon"
+      aria-label="Toggle dark mode"
+      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+    >
+      <Sun className="size-[18px] hidden dark:block" />
+      <Moon className="size-[18px] block dark:hidden" />
+    </Button>
+  );
+}

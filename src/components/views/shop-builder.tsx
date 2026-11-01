@@ -1,0 +1,393 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useSession } from "@/components/session";
+import { api, money } from "@/lib/client";
+import { navigate } from "@/lib/router";
+import { toast } from "sonner";
+import { Copy, ExternalLink, Loader2, Package, Pencil, Plus, Save, Trash2 } from "lucide-react";
+
+type Product = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  imageUrl: string | null;
+  category: string | null;
+  stock: number;
+  active: boolean;
+};
+
+type FullShop = {
+  name: string;
+  slug: string;
+  tagline: string | null;
+  about: string | null;
+  address: string | null;
+  hours: string | null;
+  currency: string;
+  accent: string;
+  published: boolean;
+  products: Product[];
+};
+
+const SAMPLE_IMAGES = ["/demo/bread.jpg", "/demo/sneakers.jpg", "/demo/skincare.jpg"];
+const ACCENTS = [
+  { key: "marigold", label: "Marigold", swatch: "#f1a33c" },
+  { key: "canopy", label: "Deep green", swatch: "#0d5c3f" },
+  { key: "terracotta", label: "Terracotta", swatch: "#a4603a" },
+];
+
+export function ShopBuilderView() {
+  const { shop, refresh: refreshSession } = useSession();
+  const [full, setFull] = useState<FullShop | null>(null);
+  const [savingShop, setSavingShop] = useState(false);
+  const [editing, setEditing] = useState<Product | "new" | null>(null);
+
+  async function load() {
+    try {
+      const res = await api.get<{ shop: FullShop }>("/api/shop");
+      setFull(res.shop);
+    } catch {
+      toast.error("Could not load your shop");
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+
+  const shopForm = useMemo(
+    () =>
+      full
+        ? {
+            name: full.name,
+            tagline: full.tagline ?? "",
+            about: full.about ?? "",
+            address: full.address ?? "",
+            hours: full.hours ?? "",
+          }
+        : null,
+    [full]
+  );
+
+  async function saveShop() {
+    if (!shopForm) return;
+    setSavingShop(true);
+    try {
+      await api.patch("/api/shop", shopForm);
+      toast.success("Shop details saved");
+      await load();
+      await refreshSession();
+    } catch {
+      toast.error("Could not save");
+    } finally {
+      setSavingShop(false);
+    }
+  }
+
+  async function togglePublish(published: boolean) {
+    try {
+      await api.patch("/api/shop", { published });
+      setFull((f) => (f ? { ...f, published } : f));
+      await refreshSession();
+      toast.success(published ? "Your mini shop is live" : "Mini shop hidden from the public");
+    } catch {
+      toast.error("Could not update");
+    }
+  }
+
+  async function copyLink() {
+    if (!shop) return;
+    const url = `${window.location.origin}/s/${shop.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied — paste it anywhere");
+    } catch {
+      toast.error(url);
+    }
+  }
+
+  if (!full || !shopForm) {
+    return (
+      <div className="grid h-64 place-items-center">
+        <Loader2 className="size-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  const activeCount = full.products.filter((p) => p.active).length;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-heading text-2xl font-bold">Shop builder</h2>
+          <p className="text-sm text-muted-foreground">
+            {activeCount} product{activeCount === 1 ? "" : "s"} live · {full.published ? "mini shop is public" : "mini shop is hidden"}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" className="gap-2 bg-card" onClick={copyLink}>
+            <Copy className="size-4" /> Copy link
+          </Button>
+          <Button variant="outline" className="gap-2 bg-card" onClick={() => navigate(`/s/${shop?.slug}`)}>
+            <ExternalLink className="size-4" /> Preview
+          </Button>
+          <div className="flex items-center gap-2.5 rounded-xl border-2 bg-card px-3.5 py-2 shadow-chunky">
+            <span className="text-sm font-semibold">{full.published ? "Live" : "Hidden"}</span>
+            <Switch checked={full.published} onCheckedChange={togglePublish} aria-label="Publish mini shop" />
+          </div>
+        </div>
+      </div>
+
+      {/* Shop details */}
+      <Card className="rounded-3xl border-2 shadow-chunky">
+        <CardHeader className="pb-3">
+          <CardTitle className="font-heading text-base">Shop details</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="sb-name">Shop name</Label>
+              <Input id="sb-name" value={shopForm.name} onChange={(e) => setFull((f) => (f ? { ...f, name: e.target.value } : f))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sb-tag">Tagline</Label>
+              <Input id="sb-tag" value={shopForm.tagline} onChange={(e) => setFull((f) => (f ? { ...f, tagline: e.target.value } : f))} />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sb-about">About</Label>
+            <Textarea id="sb-about" rows={3} value={shopForm.about} onChange={(e) => setFull((f) => (f ? { ...f, about: e.target.value } : f))} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="sb-addr">Address</Label>
+              <Input id="sb-addr" value={shopForm.address} onChange={(e) => setFull((f) => (f ? { ...f, address: e.target.value } : f))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sb-hours">Opening hours</Label>
+              <Input id="sb-hours" value={shopForm.hours} onChange={(e) => setFull((f) => (f ? { ...f, hours: e.target.value } : f))} />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Mini shop accent</Label>
+            <div className="flex gap-2.5">
+              {ACCENTS.map((a) => (
+                <button
+                  key={a.key}
+                  onClick={() => setFull((f) => (f ? { ...f, accent: a.key } : f))}
+                  className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-xs font-semibold transition-colors ${
+                    full.accent === a.key ? "border-foreground bg-accent" : "bg-background"
+                  }`}
+                >
+                  <span className="size-4 rounded-full" style={{ background: a.swatch }} />
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveShop} disabled={savingShop}>
+            {savingShop ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save details
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Products */}
+      <div className="flex items-center justify-between">
+        <h3 className="font-heading text-lg font-bold">Products</h3>
+        <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setEditing("new")}>
+          <Plus className="size-4" /> Add product
+        </Button>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {full.products.map((p) => (
+          <Card key={p.id} className={`overflow-hidden rounded-3xl border-2 shadow-chunky ${p.active ? "" : "opacity-60"}`}>
+            <div className="aspect-[4/3] bg-secondary">
+              {p.imageUrl ? (
+                 
+                <img src={p.imageUrl} alt={p.name} className="size-full object-cover" />
+              ) : (
+                <div className="grid size-full place-items-center text-4xl">🛒</div>
+              )}
+            </div>
+            <CardContent className="space-y-2 p-4">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-sm font-bold leading-tight">{p.name}</p>
+                <Badge variant="outline" className="shrink-0 rounded-full text-[10px]">{p.category ?? "—"}</Badge>
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <p className="font-heading font-bold">{money(p.price, full.currency)}</p>
+                <p className={`text-xs font-semibold ${p.stock > 0 ? "text-canopy" : "text-destructive"}`}>
+                  {p.stock > 0 ? `${p.stock} in stock` : "sold out"}
+                </p>
+              </div>
+              <div className="flex gap-1.5 pt-1">
+                <Button variant="outline" size="sm" className="flex-1 gap-1.5 bg-card" onClick={() => setEditing(p)}>
+                  <Pencil className="size-3.5" /> Edit
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2"
+                  onClick={async () => {
+                    await api.patch(`/api/products/${p.id}`, { active: !p.active });
+                    await load();
+                  }}
+                >
+                  {p.active ? "Hide" : "Show"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2 text-destructive hover:text-destructive"
+                  aria-label={`Delete ${p.name}`}
+                  onClick={async () => {
+                    await api.del(`/api/products/${p.id}`);
+                    toast.success("Product removed");
+                    await load();
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+        {full.products.length === 0 && (
+          <div className="col-span-full rounded-3xl border-2 border-dashed py-12 text-center">
+            <Package className="mx-auto size-8 text-muted-foreground" />
+            <p className="mt-2 text-sm text-muted-foreground">No products yet — add your first one.</p>
+          </div>
+        )}
+      </div>
+
+      {/* Editor dialog */}
+      <ProductEditor
+        editing={editing}
+        currency={full.currency}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          load();
+        }}
+      />
+    </div>
+  );
+}
+
+function ProductEditor({
+  editing,
+  currency,
+  onClose,
+  onSaved,
+}: {
+  editing: Product | "new" | null;
+  currency: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const isNew = editing === "new";
+  const p = editing && editing !== "new" ? editing : null;
+  const [form, setForm] = useState({ name: "", price: "", stock: "20", category: "", description: "", imageUrl: "" });
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (editing === "new") setForm({ name: "", price: "", stock: "20", category: "", description: "", imageUrl: "" });
+    else if (p)
+      setForm({
+        name: p.name,
+        price: String(p.price),
+        stock: String(p.stock),
+        category: p.category ?? "",
+        description: p.description ?? "",
+        imageUrl: p.imageUrl ?? "",
+      });
+     
+  }, [editing]);
+
+  async function save() {
+    const payload = {
+      name: form.name,
+      price: Number(form.price) || 0,
+      stock: Number(form.stock) || 0,
+      category: form.category || undefined,
+      description: form.description || undefined,
+      imageUrl: form.imageUrl || undefined,
+    };
+    try {
+      if (isNew) await api.post("/api/products", payload);
+      else if (p) await api.patch(`/api/products/${p.id}`, payload);
+      toast.success(isNew ? "Product added" : "Product updated");
+      onSaved();
+    } catch {
+      toast.error("Could not save the product");
+    }
+  }
+
+  return (
+    <Dialog open={editing !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="font-heading">{isNew ? "Add a product" : "Edit product"}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="pe-name">Name *</Label>
+            <Input id="pe-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Country Sourdough Loaf" />
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="pe-price">Price ({currency})</Label>
+              <Input id="pe-price" inputMode="decimal" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} placeholder="6.50" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pe-stock">Stock</Label>
+              <Input id="pe-stock" inputMode="numeric" value={form.stock} onChange={(e) => setForm((f) => ({ ...f, stock: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="pe-cat">Category</Label>
+              <Input id="pe-cat" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} placeholder="Bakery" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pe-desc">Description</Label>
+            <Textarea id="pe-desc" rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="48h fermented, stone-baked every morning." />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pe-img">Photo URL</Label>
+            <Input id="pe-img" value={form.imageUrl} onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))} placeholder="https://… or /demo/bread.jpg" />
+            <div className="flex items-center gap-2 pt-1">
+              <span className="text-xs text-muted-foreground">Sample photos:</span>
+              {SAMPLE_IMAGES.map((s) => (
+                <button key={s} type="button" onClick={() => setForm((f) => ({ ...f, imageUrl: s }))} className="overflow-hidden rounded-lg border-2 transition-colors hover:border-marigold">
+                  { }
+                  <img src={s} alt="sample" className="size-10 object-cover" />
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">In production, uploads go to cloud storage — paste any image URL here.</p>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" className="bg-card" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={!form.name.trim()}>
+              {isNew ? "Add product" : "Save changes"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

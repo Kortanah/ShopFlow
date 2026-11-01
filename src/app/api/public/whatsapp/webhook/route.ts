@@ -1,0 +1,75 @@
+import { db } from "@/lib/db";
+import {
+  extractInboundMessage,
+  findShopForInbound,
+  processInbound,
+  verifyWebhookSignature,
+} from "@/lib/whatsapp";
+
+/** Meta webhook verification handshake. */
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const mode = url.searchParams.get("hub.mode");
+  const token = url.searchParams.get("hub.verify_token");
+  const challenge = url.searchParams.get("hub.challenge");
+  const expected = process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify";
+  if (mode === "subscribe" && token === expected && challenge) {
+    return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
+  }
+  return new Response("Forbidden", { status: 403 });
+}
+
+/**
+ * Receiver: signature-verified, stored-before-processing, idempotent.
+ * v1: one WhatsApp business number forwards to one project.
+ */
+export async function POST(req: Request) {
+  const raw = await req.text();
+  const signature = req.headers.get("x-hub-signature-256");
+  if (!verifyWebhookSignature(raw, signature)) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return new Response("Bad payload", { status: 400 });
+  }
+
+  const inbound = extractInboundMessage(payload);
+  if (!inbound) {
+    // status updates & read receipts are acknowledged but not chat messages
+    return Response.json({ ok: true, ignored: true });
+  }
+
+  const shop = await findShopForInbound(payload);
+  if (!shop) {
+    await db.whatsappEvent.create({
+      data: {
+        providerMessageId: inbound.providerMessageId,
+        payload: raw,
+        status: "failed",
+        error: "No connected shop for this inbound message",
+      },
+    }).catch(() => {});
+    return Response.json({ ok: true, dropped: "no-shop" });
+  }
+
+  try {
+    const result = await processInbound({
+      shopId: shop.id,
+      customerPhone: inbound.phone,
+      customerName: inbound.name,
+      text: inbound.text,
+      providerMessageId: inbound.providerMessageId,
+      rawPayload: raw,
+      viaWebhook: true,
+    });
+    return Response.json({ ok: true, result });
+  } catch (err) {
+    console.error("[webhook] processing failed", err);
+    // Event stays 'received' in the durable inbox so retries can recover it.
+    return Response.json({ ok: true, retriable: true }, { status: 200 });
+  }
+}
