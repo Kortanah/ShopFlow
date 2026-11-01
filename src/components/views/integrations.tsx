@@ -116,7 +116,7 @@ export function IntegrationsView() {
       {/* WhatsApp */}
       <Card className="rounded-3xl border-2 shadow-chunky">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2.5 font-heading text-base">
               <span className="grid size-9 place-items-center rounded-xl bg-canopy text-canopy-foreground"><Phone className="size-4" /></span>
               WhatsApp Business
@@ -128,7 +128,7 @@ export function IntegrationsView() {
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm leading-relaxed text-muted-foreground">{data.whatsapp.note}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold">Business number</label>
               <div className="flex gap-2">
@@ -177,7 +177,7 @@ export function IntegrationsView() {
       {/* Telegram */}
       <Card className="rounded-3xl border-2 shadow-chunky">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2.5 font-heading text-base">
               <span className="grid size-9 place-items-center rounded-xl bg-sky-500/15 text-sky-600"><TelegramIcon /></span>
               Telegram bot
@@ -189,7 +189,7 @@ export function IntegrationsView() {
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm leading-relaxed text-muted-foreground">{data.telegram.note}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold">Bot username (from @BotFather)</label>
               <Input value={tgUsername} onChange={(e) => setTgUsername(e.target.value)} placeholder="MarigoldHelpBot" disabled={data.telegram.status === "connected"} />
@@ -199,7 +199,7 @@ export function IntegrationsView() {
               <Input value={tgToken} onChange={(e) => setTgToken(e.target.value)} placeholder="123456789:AAHx…" type="password" autoComplete="off" />
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold">Receiver webhook (secret-token verified)</label>
               <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2.5">
@@ -231,7 +231,7 @@ export function IntegrationsView() {
       {/* Google Sheets */}
       <Card className="rounded-3xl border-2 shadow-chunky">
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2.5 font-heading text-base">
               <span className="grid size-9 place-items-center rounded-xl bg-secondary text-secondary-foreground"><Table2 className="size-4" /></span>
               Google Sheets

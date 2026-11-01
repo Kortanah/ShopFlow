@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { BackButton } from "@/components/ui/back-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -90,9 +91,12 @@ export function AuthView() {
       {/* Form panel */}
       <div className="flex items-center justify-center bg-background px-4 py-12">
         <div className="w-full max-w-md">
-          <button onClick={() => navigate("/")} className="mb-8 lg:hidden">
-            <Wordmark size={34} />
-          </button>
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <BackButton to="/" label="Back to home" />
+            <button onClick={() => navigate("/")}>
+              <Wordmark size={34} />
+            </button>
+          </div>
           <h1 className="font-heading text-2xl font-bold">Welcome to ShopFlow</h1>
           <p className="mt-1 text-sm text-muted-foreground">Sign in to run your shop, or create a free account.</p>
 

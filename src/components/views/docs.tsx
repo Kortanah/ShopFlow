@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { BackButton } from "@/components/ui/back-button";
 import { Badge } from "@/components/ui/badge";
 import { Wordmark, BotMascot } from "@/components/brand";
 import { ThemeToggle } from "@/components/views/app-shell";
@@ -55,7 +56,8 @@ export function DocsView() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 md:px-6">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-3 md:px-6">
+          <BackButton to="/" label="Back to home" />
           <button onClick={() => navigate("/")}>
             <Wordmark size={34} />
           </button>
@@ -65,8 +67,8 @@ export function DocsView() {
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
             <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
-              <span className="max-xs:hidden">Build your shop</span>
-              <span className="hidden max-xs:inline">Build</span>
+              <span className="max-sm:hidden">Build your shop</span>
+              <span className="sm:hidden">Build</span>
             </Button>
           </div>
         </div>

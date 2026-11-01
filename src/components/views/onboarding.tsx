@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { BackButton } from "@/components/ui/back-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -205,7 +206,8 @@ export function OnboardingView() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b">
-        <div className="mx-auto flex h-16 max-w-3xl items-center px-4">
+        <div className="mx-auto flex h-16 max-w-3xl items-center gap-3 px-4">
+          <BackButton to="/auth" label="Back to sign in" />
           <button onClick={() => navigate("/")}>
             <Wordmark size={34} />
           </button>

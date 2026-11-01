@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { BackButton } from "@/components/ui/back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -82,9 +83,12 @@ export function AdminView() {
     <div className="min-h-screen bg-background">
       <header className="border-b bg-sidebar">
         <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 md:px-6">
-          <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
-            <ShieldCheck className="size-3" /> PLATFORM ADMIN
-          </Badge>
+          <div className="flex items-center gap-3">
+            <BackButton label="Back" />
+            <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
+              <ShieldCheck className="size-3" /> PLATFORM ADMIN
+            </Badge>
+          </div>
           <span className="hidden truncate text-sm text-muted-foreground sm:inline">{user.email}</span>
           <div className="ml-auto flex items-center gap-2">
             <Button variant="outline" size="sm" className="gap-2 bg-card" onClick={load}>

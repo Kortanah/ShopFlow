@@ -5,6 +5,9 @@
 
 @theme {
   --breakpoint-xs: 344px;
+  /* Slightly larger smallest text tier for readability (12px → 13px) */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.4rem;
 }
 
 @theme inline {
