@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -8,6 +8,12 @@ export const metadata: Metadata = {
   description:
     "ShopFlow gives any small business a mini shop website and an AI shopkeeper that answers customers on WhatsApp, takes orders, checks stock and hands off to you when it matters.",
   keywords: ["ShopFlow", "WhatsApp shop", "AI agent", "small business", "mini shop"],
+};
+
+/** Without this, phones render the desktop page zoomed out. */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({

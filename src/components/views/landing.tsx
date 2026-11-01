@@ -26,7 +26,7 @@ export function LandingView() {
             <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => navigate("/docs")}>
               Documentation
             </Button>
-            <Button variant="outline" size="sm" onClick={() => navigate("/s/marigold-market")}>
+            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => navigate("/s/marigold-market")}>
               Demo shop
             </Button>
             <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>

@@ -102,7 +102,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Recent chats */}
-        <Card className="rounded-2xl border-2 shadow-chunky lg:col-span-2">
+        <Card className="min-w-0 rounded-2xl border-2 shadow-chunky lg:col-span-2">
           <CardHeader className="flex-row items-center justify-between pb-3">
             <CardTitle className="font-heading text-base">Latest conversations</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => navigate("/app/inbox")}>
@@ -140,7 +140,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
         </Card>
 
         {/* Agent & shop status */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card className="rounded-2xl border-2 shadow-chunky">
             <CardHeader className="pb-3">
               <CardTitle className="font-heading text-base">Agent status</CardTitle>

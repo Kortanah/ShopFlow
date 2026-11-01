@@ -208,7 +208,7 @@ function FlowCanvasInner() {
             Knowledge nodes feed the agent's context · action nodes become tools it may use. Draw it your way.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="gap-1.5 rounded-full bg-card px-3 py-1.5 shadow-chunky">
             <Info className="size-3.5 text-canopy" /> {counts.knowledge} sources · {counts.actions} tools {counts.hasAgent ? "" : "· add an AI Agent node"}
           </Badge>

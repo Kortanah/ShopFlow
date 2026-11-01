@@ -82,7 +82,7 @@ export function InboxView() {
 
       <div className="grid overflow-hidden rounded-3xl border-2 bg-card shadow-lift lg:grid-cols-[340px_1fr]">
         {/* List */}
-        <div className={`border-b lg:border-b-0 lg:border-r ${openId ? "hidden lg:block" : "block"}`}>
+        <div className={`min-w-0 border-b lg:border-b-0 lg:border-r ${openId ? "hidden lg:block" : "block"}`}>
           <div className="flex gap-1.5 overflow-x-auto border-b p-3 no-scrollbar">
             {(["all", "whatsapp", "telegram"] as const).map((f) => (
               <button
@@ -123,7 +123,7 @@ export function InboxView() {
         </div>
 
         {/* Chat panel */}
-        <div className={`min-h-[70vh] ${openId ? "block" : "hidden lg:block"}`}>
+        <div className={`min-w-0 min-h-[70vh] ${openId ? "block" : "hidden lg:block"}`}>
           {openId ? (
             <ChatPanel key={openId} convId={openId} convs={convs} onChange={loadList} onBack={() => setOpenId(null)} />
           ) : (

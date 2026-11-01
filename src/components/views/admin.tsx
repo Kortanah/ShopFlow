@@ -85,7 +85,7 @@ export function AdminView() {
           <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
             <ShieldCheck className="size-3" /> PLATFORM ADMIN
           </Badge>
-          <span className="text-sm text-muted-foreground">{user.email}</span>
+          <span className="hidden truncate text-sm text-muted-foreground sm:inline">{user.email}</span>
           <div className="ml-auto flex items-center gap-2">
             <Button variant="outline" size="sm" className="gap-2 bg-card" onClick={load}>
               <RefreshCw className="size-3.5" /> Refresh
@@ -146,7 +146,7 @@ function OverviewTab({ data }: { data: Overview }) {
         <StatCard label="Outbound sends" value={data.stats.outbound} icon={Activity} tint="text-canopy bg-canopy/10" />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+        <div className="min-w-0 rounded-3xl border-2 bg-card p-5 shadow-chunky">
           <p className="mb-3 font-heading font-bold">Newest users</p>
           <div className="space-y-1.5">
             {data.recentUsers.map((u) => (
@@ -157,7 +157,7 @@ function OverviewTab({ data }: { data: Overview }) {
             ))}
           </div>
         </div>
-        <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+        <div className="min-w-0 rounded-3xl border-2 bg-card p-5 shadow-chunky">
           <p className="mb-3 font-heading font-bold">Newest shops</p>
           <div className="space-y-1.5">
             {data.recentShops.map((s) => (
@@ -219,6 +219,7 @@ function UsersTab() {
       <div className="border-b p-4">
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by email or name…" className="max-w-sm" aria-label="Search users" />
       </div>
+      <div className="overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -269,6 +270,7 @@ function UsersTab() {
           )}
         </TableBody>
       </Table>
+      </div>
     </div>
   );
 }
@@ -312,6 +314,7 @@ function ShopsTab() {
 
   return (
     <div className="rounded-3xl border-2 bg-card shadow-chunky">
+      <div className="overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -355,6 +358,7 @@ function ShopsTab() {
           )}
         </TableBody>
       </Table>
+      </div>
     </div>
   );
 }
@@ -468,7 +472,7 @@ function EventsTab() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+      <div className="min-w-0 rounded-3xl border-2 bg-card p-5 shadow-chunky">
         <p className="mb-3 font-heading font-bold">Webhook events (all channels)</p>
         <div className="thin-scroll max-h-96 space-y-1.5 overflow-y-auto">
           {(data?.events ?? []).map((e) => (
@@ -487,7 +491,7 @@ function EventsTab() {
           {data !== null && data.events.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No webhook events yet.</p>}
         </div>
       </div>
-      <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+      <div className="min-w-0 rounded-3xl border-2 bg-card p-5 shadow-chunky">
         <p className="mb-3 font-heading font-bold">Outbound deliveries</p>
         <div className="thin-scroll max-h-96 space-y-1.5 overflow-y-auto">
           {(data?.outbound ?? []).map((o) => (

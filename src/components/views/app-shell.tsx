@@ -78,7 +78,7 @@ export function AppShell({ route }: { route: string }) {
 
   useEffect(() => {
     if (!loading && !user) navigate("/auth");
-    if (!loading && user && !shop) navigate("/onboarding");
+    if (!loading && user && !shop) navigate(user.role === "admin" ? "/admin" : "/onboarding");
   }, [loading, user, shop]);
 
   if (loading || !user || !shop) {
