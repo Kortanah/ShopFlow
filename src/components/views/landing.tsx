@@ -23,10 +23,10 @@ export function LandingView() {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
-            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => navigate("/docs")}>
+            <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/docs")}>
               Documentation
             </Button>
-            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => navigate("/s/marigold-market")}>
+            <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/s/marigold-market")}>
               Demo shop
             </Button>
             <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>

@@ -333,7 +333,7 @@ export function ShopBuilderView() {
           </div>
           <div className="space-y-1.5">
             <Label>Mini shop accent</Label>
-            <div className="flex gap-2.5">
+            <div className="flex flex-wrap gap-2.5">
               {ACCENTS.map((a) => (
                 <button
                   key={a.key}

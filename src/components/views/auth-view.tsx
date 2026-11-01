@@ -158,7 +158,7 @@ export function AuthView() {
           </div>
 
           <div className="space-y-2.5">
-            <Button variant="outline" className="w-full bg-card shadow-chunky" onClick={googleDemo} disabled={busy !== null}>
+            <Button variant="outline" className="w-full whitespace-normal bg-card shadow-chunky" onClick={googleDemo} disabled={busy !== null}>
               {busy === "google" ? <Loader2 className="size-4 animate-spin" /> : (
                 <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 5.04c1.62 0 3.06.56 4.2 1.64l3.12-3.12C17.46 1.8 14.96.72 12 .72 7.44.72 3.56 3.36 1.72 7.16l3.66 2.84C6.26 7.14 8.88 5.04 12 5.04z"/><path fill="#4285F4" d="M23.28 12.26c0-.8-.08-1.56-.2-2.3H12v4.48h6.34c-.28 1.48-1.1 2.74-2.34 3.58l3.62 2.8c2.12-1.96 3.66-4.84 3.66-8.56z"/><path fill="#FBBC05" d="M5.4 14.28a6.9 6.9 0 0 1 0-4.28L1.72 7.16a11.28 11.28 0 0 0 0 9.96l3.66-2.84z"/><path fill="#34A853" d="M12 23.28c3.04 0 5.58-1 7.44-2.72l-3.62-2.8c-1 .68-2.3 1.08-3.82 1.08-3.12 0-5.74-2.1-6.62-4.96l-3.66 2.84C3.56 20.64 7.44 23.28 12 23.28z"/></svg>
               )}

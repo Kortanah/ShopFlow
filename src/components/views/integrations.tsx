@@ -149,7 +149,7 @@ export function IntegrationsView() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => sendTest("whatsapp")} disabled={testing || !connected}>
+            <Button className="gap-2 shrink whitespace-normal bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => sendTest("whatsapp")} disabled={testing || !connected}>
               {testing ? <Loader2 className="size-4 animate-spin" /> : <MessageSquarePlus className="size-4" />}
               Run a test message through the pipeline
             </Button>

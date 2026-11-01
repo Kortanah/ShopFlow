@@ -81,7 +81,7 @@ export function AdminView() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b bg-sidebar">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 md:px-6">
+        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 md:px-6">
           <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
             <ShieldCheck className="size-3" /> PLATFORM ADMIN
           </Badge>
