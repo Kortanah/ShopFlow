@@ -3,15 +3,18 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 
-export type SessionUser = { id: string; email: string; name: string | null; provider?: string };
+export type SessionUser = { id: string; email: string; name: string | null; provider?: string; role?: string };
 export type SessionShop = {
   id: string;
   name: string;
   slug: string;
   tagline: string | null;
+  logoUrl?: string | null;
   published: boolean;
   whatsappStatus: string;
   whatsappNumber: string | null;
+  telegramStatus?: string;
+  telegramBotUsername?: string | null;
   onboardingDone: boolean;
   onboardingStep: number;
   currency: string;

@@ -1,19 +1,11 @@
+import { randomUUID } from "crypto";
 import { db } from "@/lib/db";
+import type { Shop } from "@prisma/client";
 import { getShopForUser, requireUser, jsonError } from "@/lib/auth";
+import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
 
-function slugify(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-shop";
-}
-
-async function uniqueSlug(base: string) {
-  let slug = base;
-  let i = 1;
-  while (await db.shop.findUnique({ where: { slug } })) {
-    i += 1;
-    slug = `${base}-${i}`;
-  }
-  return slug;
-}
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
 
 const DEFAULT_NODES = [
   { id: "trigger-whatsapp", type: "trigger", position: { x: -80, y: 220 }, data: { label: "WhatsApp message" } },
@@ -39,21 +31,42 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return jsonError("Invalid body.");
 
-  let shop = await getShopForUser(ctx.id);
+  let shop: Shop | null = await getShopForUser(ctx.id);
 
   // Step 1 — business info (creates the shop + defaults)
   if (body.step === 1) {
     const name = String(body.business?.name ?? "").trim();
     if (name.length < 2) return jsonError("Shop name is required.");
+
+    // The subdomain IS the shop's web address (slug.shopflow.app).
+    // It must be available — if taken, the owner has to pick another name.
+    let slug: string | null = null;
+    const requested = slugifySubdomain(String(body.subdomain ?? ""));
+    const validationError = validateSubdomain(requested);
+    if (validationError) return jsonError(validationError, 409);
+    if (!shop) {
+      const clash = await db.shop.findUnique({ where: { slug: requested } });
+      if (clash) return jsonError(`"${requested}" is already taken — choose another name.`, 409);
+      slug = requested;
+    } else if (requested !== shop.slug) {
+      const clash = await db.shop.findUnique({ where: { slug: requested } });
+      if (clash) return jsonError(`"${requested}" is already taken — choose another name.`, 409);
+      slug = requested;
+    }
+
+    const shopData = {
+      name,
+      tagline: body.business?.tagline ? String(body.business.tagline) : null,
+      about: body.business?.about ? String(body.business.about) : null,
+      address: body.business?.address ? String(body.business.address) : null,
+      hours: body.business?.hours ? String(body.business.hours) : null,
+    };
+
     if (!shop) {
       shop = await db.shop.create({
         data: {
-          name,
-          slug: await uniqueSlug(slugify(name)),
-          tagline: body.business?.tagline ? String(body.business.tagline) : null,
-          about: body.business?.about ? String(body.business.about) : null,
-          address: body.business?.address ? String(body.business.address) : null,
-          hours: body.business?.hours ? String(body.business.hours) : null,
+          ...shopData,
+          slug: slug!,
           onboardingStep: 1,
           members: { create: { userId: ctx.id, role: "owner" } },
           agentProfile: {
@@ -72,11 +85,12 @@ export async function POST(req: Request) {
       shop = await db.shop.update({
         where: { id: shop.id },
         data: {
-          name,
-          tagline: body.business?.tagline ? String(body.business.tagline) : shop.tagline,
-          about: body.business?.about ? String(body.business.about) : shop.about,
-          address: body.business?.address ? String(body.business.address) : shop.address,
-          hours: body.business?.hours ? String(body.business.hours) : shop.hours,
+          ...shopData,
+          ...(slug ? { slug } : {}),
+          tagline: shopData.tagline ?? shop.tagline,
+          about: shopData.about ?? shop.about,
+          address: shopData.address ?? shop.address,
+          hours: shopData.hours ?? shop.hours,
           onboardingStep: Math.max(shop.onboardingStep, 1),
         },
       });
@@ -107,16 +121,28 @@ export async function POST(req: Request) {
     shop = await db.shop.update({ where: { id: shop.id }, data: { onboardingStep: Math.max(shop.onboardingStep, 2) } });
   }
 
-  // Step 3 — connect WhatsApp (simulated connection in this sandbox)
+  // Step 3 — connect channels (WhatsApp now; Telegram optional)
   if (body.step === 3) {
     if (!shop) return jsonError("Complete step 1 first.");
     const number = String(body.whatsappNumber ?? "").trim();
     if (number.length < 6) return jsonError("Enter the WhatsApp Business number to connect.");
+    const tgData: Record<string, unknown> = {};
+    if (body.telegramBotToken && body.telegramBotUsername) {
+      const token = String(body.telegramBotToken).trim();
+      const username = String(body.telegramBotUsername).trim().replace(/^@/, "");
+      if (!token.includes(":")) return jsonError("The Telegram bot token should look like 123456789:AAH… (from @BotFather).");
+      if (!/^[a-zA-Z0-9_]{4,32}$/.test(username)) return jsonError("Enter the bot username without @.");
+      tgData.telegramBotToken = token;
+      tgData.telegramBotUsername = username;
+      tgData.telegramWebhookSecret = `sf-${randomUUID().replace(/-/g, "")}`;
+      tgData.telegramStatus = "connected";
+    }
     shop = await db.shop.update({
       where: { id: shop.id },
-      data: { whatsappNumber: number, whatsappStatus: "connected", onboardingStep: 3, onboardingDone: true },
+      data: { whatsappNumber: number, whatsappStatus: "connected", onboardingStep: 3, onboardingDone: true, ...tgData },
     });
   }
 
+  if (!shop) return jsonError("Nothing to do — complete a step first.");
   return Response.json({ ok: true, shop: { id: shop.id, slug: shop.slug, onboardingStep: shop.onboardingStep } });
 }

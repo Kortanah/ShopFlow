@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 export async function GET(req: Request) {
   const ctx = await requireShopContext();
   if (!ctx) return jsonError("Sign in first.", 401);

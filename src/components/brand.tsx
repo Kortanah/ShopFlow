@@ -7,9 +7,9 @@
 
 // ── Logo: chat bubble shaped like a shop awning ─────────────────────────────
 
-export function LogoMark({ size = 36 }: { size?: number }) {
+export function LogoMark({ size = 36, className = "" }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true" className={className}>
       <rect width="48" height="48" rx="13" fill="var(--canopy)" />
       <path d="M9 17.5 L12 9 H36 L39 17.5 Z" fill="var(--marigold)" />
       <path d="M9 17.5h30v2.2a3.8 3.8 0 0 1-7.6 0 3.8 3.8 0 0 1-7.6 0 3.8 3.8 0 0 1-7.6 0 3.8 3.8 0 0 1-7.2 0Z" fill="#fff" opacity="0.92" />

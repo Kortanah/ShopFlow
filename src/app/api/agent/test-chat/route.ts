@@ -3,6 +3,9 @@ import { requireShopContext, jsonError } from "@/lib/auth";
 import { runAgent } from "@/lib/agent";
 import { sendOutbound } from "@/lib/whatsapp";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 /** Owner's sandbox "Test chat" — talks to the agent before it goes live. Never reaches customers. */
 export async function POST(req: Request) {
   const ctx = await requireShopContext();

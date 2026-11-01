@@ -1,17 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyOrders } from "@/components/brand";
 import { api, money, timeAgo } from "@/lib/client";
+import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { ChevronDown, MapPin, Package, RefreshCw } from "lucide-react";
+import { ChevronRight, MessageCircle, Package, RefreshCw, Search, Send, ShoppingBag, Store } from "lucide-react";
 import { OrderBadge } from "@/components/views/dashboard";
 import { useSession } from "@/components/session";
 
+type OrderItem = { productId?: string; name: string; qty: number; price: number };
 type Order = {
   id: string;
   customerName: string;
@@ -22,6 +26,7 @@ type Order = {
   source: string;
   note: string | null;
   createdAt: string;
+  updatedAt: string;
   conversation?: { id: string; customerName: string; channel: string } | null;
 };
 
@@ -38,14 +43,41 @@ const NEXT: Record<string, string[]> = {
   cancelled: ["new"],
 };
 
+function sourceBadge(o: Order) {
+  if (o.source === "site") {
+    return (
+      <Badge variant="outline" className="gap-1 rounded-full text-[11px]">
+        <Store className="size-3" /> Mini shop
+      </Badge>
+    );
+  }
+  const channel = o.conversation?.channel;
+  if (channel === "telegram") {
+    return (
+      <Badge variant="outline" className="gap-1 rounded-full text-[11px]">
+        <Send className="size-3" /> Telegram
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="gap-1 rounded-full text-[11px]">
+      <MessageCircle className="size-3" /> WhatsApp
+    </Badge>
+  );
+}
+
 export function OrdersView() {
   const { shop } = useSession();
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [selected, setSelected] = useState<Order | null>(null);
 
   async function load() {
     try {
       const res = await api.get<{ orders: Order[] }>("/api/orders");
       setOrders(res.orders);
+      setSelected((cur) => (cur ? res.orders.find((o) => o.id === cur.id) ?? cur : cur));
     } catch {
       toast.error("Could not load orders");
       setOrders([]);
@@ -62,12 +94,13 @@ export function OrdersView() {
     try {
       await api.patch(`/api/orders/${id}`, { status });
       await load();
+      toast.success(`Order marked as ${COLUMNS.find((c) => c.key === status)?.label.toLowerCase()}`);
     } catch {
       toast.error("Could not update the order");
     }
   }
 
-  const parseItems = (raw: string): { name: string; qty: number; price: number }[] => {
+  const parseItems = (raw: string): OrderItem[] => {
     try {
       return JSON.parse(raw);
     } catch {
@@ -77,12 +110,27 @@ export function OrdersView() {
 
   const counts = Object.fromEntries(COLUMNS.map((c) => [c.key, orders?.filter((o) => o.status === c.key).length ?? 0]));
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (orders ?? []).filter((o) => {
+      if (statusFilter !== "all" && o.status !== statusFilter) return false;
+      if (!q) return true;
+      const items = parseItems(o.items).map((i) => i.name).join(" ");
+      return (
+        o.customerName.toLowerCase().includes(q) ||
+        (o.customerPhone ?? "").toLowerCase().includes(q) ||
+        items.toLowerCase().includes(q) ||
+        o.id.toLowerCase().includes(q)
+      );
+    });
+  }, [orders, query, statusFilter]);
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-heading text-2xl font-bold">Order board</h2>
-          <p className="text-sm text-muted-foreground">Captured from WhatsApp chats and your mini shop.</p>
+          <p className="text-sm text-muted-foreground">Captured from WhatsApp, Telegram and your mini shop. Click a row for the full order.</p>
         </div>
         <Button variant="outline" size="sm" className="gap-2 bg-card" onClick={load}>
           <RefreshCw className="size-3.5" /> Refresh
@@ -103,81 +151,211 @@ export function OrdersView() {
         </Card>
       ) : (
         <>
+          {/* Summary counters */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {COLUMNS.map((c) => (
-              <div key={c.key} className="rounded-2xl border-2 bg-card px-4 py-3 shadow-chunky">
+              <button
+                key={c.key}
+                onClick={() => setStatusFilter(statusFilter === c.key ? "all" : c.key)}
+                className={`rounded-2xl border-2 bg-card px-4 py-3 text-left shadow-chunky transition-colors ${
+                  statusFilter === c.key ? "border-canopy" : ""
+                }`}
+              >
                 <p className="font-heading text-xl font-bold">{counts[c.key]}</p>
                 <p className="text-xs font-semibold text-muted-foreground">{c.label} · {c.hint}</p>
-              </div>
+              </button>
             ))}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-4">
-            {COLUMNS.map((col) => (
-              <div key={col.key} className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <p className="text-sm font-bold">{col.label}</p>
-                  <Badge variant="outline" className="rounded-full">{counts[col.key]}</Badge>
-                </div>
-                {orders.filter((o) => o.status === col.key).map((o) => {
-                  const items = parseItems(o.items);
-                  return (
-                    <Card key={o.id} className="rounded-2xl border-2 shadow-chunky">
-                      <CardContent className="space-y-2.5 p-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-bold">{o.customerName}</p>
-                            <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                              {o.customerPhone && <>{o.customerPhone} · </>}
-                              {timeAgo(o.createdAt)}
-                            </p>
-                          </div>
-                          <OrderBadge status={o.status} />
-                        </div>
-                        <ul className="space-y-1 border-t pt-2.5 text-xs text-muted-foreground">
-                          {items.map((it, i) => (
-                            <li key={i} className="flex justify-between gap-2">
-                              <span>{it.qty}× {it.name}</span>
-                              <span>{money(it.price * it.qty, shop?.currency)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="flex items-center justify-between border-t pt-2.5">
-                          <p className="font-heading text-base font-bold">{money(o.total, shop?.currency)}</p>
-                          <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className="gap-1 rounded-full text-[10px]">
-                              <MapPin className="size-2.5" /> {o.source === "chat" ? "WhatsApp" : "Mini shop"}
-                            </Badge>
-                            {NEXT[o.status].length > 0 && (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="outline" size="sm" className="h-7 gap-1 bg-card px-2 text-xs">
-                                    Move <ChevronDown className="size-3" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {NEXT[o.status].map((s) => (
-                                    <DropdownMenuItem key={s} onClick={() => setStatus(o.id, s)}>
-                                      Mark as {COLUMNS.find((c) => c.key === s)?.label}
-                                    </DropdownMenuItem>
-                                  ))}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-                {orders.filter((o) => o.status === col.key).length === 0 && (
-                  <div className="rounded-2xl border-2 border-dashed px-4 py-8 text-center text-xs text-muted-foreground">Nothing here</div>
-                )}
+          {/* Orders table */}
+          <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+            <div className="flex flex-wrap items-center gap-3 border-b bg-card px-4 py-3">
+              <div className="relative min-w-52 flex-1">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search customer, product, order…" className="pl-9" aria-label="Search orders" />
               </div>
-            ))}
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                {["all", ...COLUMNS.map((c) => c.key)].map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setStatusFilter(f)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      statusFilter === f ? "bg-canopy text-canopy-foreground" : "bg-muted text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {f === "all" ? "All" : COLUMNS.find((c) => c.key === f)?.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="pl-5">Order</TableHead>
+                    <TableHead>Customer</TableHead>
+                    <TableHead>Items</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead>Via</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Placed</TableHead>
+                    <TableHead className="pr-5 text-right" aria-label="Open details" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((o) => {
+                    const items = parseItems(o.items);
+                    const qty = items.reduce((s, i) => s + i.qty, 0);
+                    return (
+                      <TableRow
+                        key={o.id}
+                        onClick={() => setSelected(o)}
+                        className="cursor-pointer"
+                      >
+                        <TableCell className="pl-5">
+                          <span className="font-mono text-xs font-bold">#{o.id.slice(-6).toUpperCase()}</span>
+                          {o.note && <span className="mt-0.5 block max-w-36 truncate text-[11px] text-muted-foreground">{o.note}</span>}
+                        </TableCell>
+                        <TableCell>
+                          <span className="block text-sm font-semibold">{o.customerName}</span>
+                          {o.customerPhone && <span className="block text-xs text-muted-foreground">{o.customerPhone}</span>}
+                        </TableCell>
+                        <TableCell>
+                          <span className="text-sm">
+                            {qty} item{qty === 1 ? "" : "s"} ·{" "}
+                            <span className="text-muted-foreground">
+                              {items
+                                .slice(0, 2)
+                                .map((i) => `${i.qty}× ${i.name}`)
+                                .join(", ")}
+                              {items.length > 2 ? ` +${items.length - 2} more` : ""}
+                            </span>
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right font-heading font-bold">{money(o.total, shop?.currency)}</TableCell>
+                        <TableCell>{sourceBadge(o)}</TableCell>
+                        <TableCell><OrderBadge status={o.status} /></TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{timeAgo(o.createdAt)}</TableCell>
+                        <TableCell className="pr-5 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            aria-label={`Open order #${o.id.slice(-6).toUpperCase()}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelected(o);
+                            }}
+                          >
+                            <ChevronRight className="size-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {filtered.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">
+                        <ShoppingBag className="mx-auto mb-2 size-5 opacity-50" />
+                        No orders match this view.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </div>
         </>
       )}
+
+      {/* Order detail sheet — slides in from the right */}
+      <Sheet open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
+        <SheetContent side="right" className="w-full overflow-y-auto p-0 sm:max-w-md">
+          {selected && (
+            <>
+              <SheetHeader className="space-y-1 border-b p-5">
+                <div className="flex items-center justify-between">
+                  <SheetDescription className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Order details</SheetDescription>
+                  <OrderBadge status={selected.status} />
+                </div>
+                <SheetTitle className="font-heading text-2xl font-bold">
+                  #{selected.id.slice(-6).toUpperCase()}
+                </SheetTitle>
+                <p className="text-xs text-muted-foreground">Placed {new Date(selected.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>
+              </SheetHeader>
+
+              <div className="space-y-5 p-5">
+                {/* Customer */}
+                <section className="rounded-2xl border-2 bg-background p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Customer</p>
+                  <p className="mt-1.5 text-sm font-bold">{selected.customerName}</p>
+                  {selected.customerPhone && <p className="text-sm text-muted-foreground">{selected.customerPhone}</p>}
+                  <div className="mt-2.5 flex items-center gap-2">
+                    {sourceBadge(selected)}
+                    {selected.conversation && (
+                      <Button variant="outline" size="sm" className="h-7 gap-1 bg-card px-2 text-xs" onClick={() => navigate("/app/inbox")}>
+                        Open chat
+                      </Button>
+                    )}
+                  </div>
+                </section>
+
+                {/* Items */}
+                <section className="rounded-2xl border-2 bg-background p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Items</p>
+                  <ul className="mt-2 space-y-2">
+                    {parseItems(selected.items).map((it, i) => (
+                      <li key={i} className="flex items-baseline justify-between gap-3 text-sm">
+                        <span>
+                          <span className="font-bold">{it.qty}×</span> {it.name}
+                        </span>
+                        <span className="shrink-0 font-semibold">{money(it.price * it.qty, shop?.currency)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-3 flex items-center justify-between border-t pt-3">
+                    <span className="text-sm text-muted-foreground">Total</span>
+                    <span className="font-heading text-xl font-bold">{money(selected.total, shop?.currency)}</span>
+                  </div>
+                  {selected.note && (
+                    <p className="mt-3 rounded-xl bg-secondary px-3 py-2 text-xs leading-relaxed text-secondary-foreground">
+                      <span className="font-bold">Note:</span> {selected.note}
+                    </p>
+                  )}
+                </section>
+
+                {/* Status workflow */}
+                <section className="rounded-2xl border-2 bg-background p-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Move this order</p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {NEXT[selected.status].length > 0 ? (
+                      NEXT[selected.status].map((s) => (
+                        <Button
+                          key={s}
+                          size="sm"
+                          variant={s === "cancelled" ? "outline" : "default"}
+                          className={s === "cancelled" ? "bg-card" : "bg-canopy text-canopy-foreground hover:bg-canopy/90"}
+                          onClick={() => setStatus(selected.id, s)}
+                        >
+                          Mark as {COLUMNS.find((c) => c.key === s)?.label}
+                        </Button>
+                      ))
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        {selected.status === "fulfilled" ? "This order is complete. 🎉" : "Cancelled — you can move it back to New if the customer returns."}
+                      </p>
+                    )}
+                  </div>
+                  <p className="mt-3 text-[11px] text-muted-foreground">
+                    Last updated {timeAgo(selected.updatedAt)}
+                  </p>
+                </section>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { createSession, hashPassword, jsonError } from "@/lib/auth";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const email = String(body?.email ?? "").trim().toLowerCase();

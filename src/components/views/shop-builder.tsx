@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,8 +12,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useSession } from "@/components/session";
 import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
+import { slugifySubdomain } from "@/lib/channels";
 import { toast } from "sonner";
-import { Copy, ExternalLink, Loader2, Package, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Globe, ImagePlus, Loader2, Package, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 
 type Product = {
   id: string;
@@ -33,13 +34,27 @@ type FullShop = {
   about: string | null;
   address: string | null;
   hours: string | null;
+  logoUrl: string | null;
   currency: string;
   accent: string;
   published: boolean;
+  telegramStatus: string;
+  telegramBotUsername: string | null;
   products: Product[];
 };
 
 const SAMPLE_IMAGES = ["/demo/bread.jpg", "/demo/sneakers.jpg", "/demo/skincare.jpg"];
+
+/** Downscale an image file to a ≤512px PNG data URL. */
+async function fileToPngDataUrl(file: File, max = 512): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
 const ACCENTS = [
   { key: "marigold", label: "Marigold", swatch: "#f1a33c" },
   { key: "canopy", label: "Deep green", swatch: "#0d5c3f" },
@@ -51,11 +66,16 @@ export function ShopBuilderView() {
   const [full, setFull] = useState<FullShop | null>(null);
   const [savingShop, setSavingShop] = useState(false);
   const [editing, setEditing] = useState<Product | "new" | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [slugDraft, setSlugDraft] = useState("");
+  const [slugCheck, setSlugCheck] = useState<{ available: boolean; reason: string | null; suggestions: string[] } | null>(null);
+  const [checkingSlug, setCheckingSlug] = useState(false);
 
   async function load() {
     try {
       const res = await api.get<{ shop: FullShop }>("/api/shop");
       setFull(res.shop);
+      setSlugDraft(res.shop.slug);
     } catch {
       toast.error("Could not load your shop");
     }
@@ -101,6 +121,59 @@ export function ShopBuilderView() {
       toast.success(published ? "Your mini shop is live" : "Mini shop hidden from the public");
     } catch {
       toast.error("Could not update");
+    }
+  }
+
+  async function uploadLogo(file: File | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await fileToPngDataUrl(file);
+      const res = await api.post<{ logoUrl: string }>("/api/shop/logo", { dataUrl });
+      setFull((f) => (f ? { ...f, logoUrl: res.logoUrl } : f));
+      await refreshSession();
+      toast.success("Logo saved — it now brands your mini shop and its app icon");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Upload failed");
+    }
+  }
+
+  async function removeLogo() {
+    try {
+      await api.del("/api/shop/logo");
+      setFull((f) => (f ? { ...f, logoUrl: null } : f));
+      await refreshSession();
+      toast.success("Logo removed");
+    } catch {
+      toast.error("Could not remove the logo");
+    }
+  }
+
+  // live availability for the web-address editor
+  useEffect(() => {
+    const slug = slugifySubdomain(slugDraft);
+    if (!full || slug === full.slug || slug.length < 3) {
+      setSlugCheck(null);
+      return;
+    }
+    setCheckingSlug(true);
+    const t = setTimeout(() => {
+      api
+        .get<{ available: boolean; reason: string | null; suggestions: string[] }>(`/api/public/subdomain?slug=${encodeURIComponent(slug)}`)
+        .then(setSlugCheck)
+        .catch(() => setSlugCheck(null))
+        .finally(() => setCheckingSlug(false));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [slugDraft, full]);
+
+  async function saveSlug() {
+    try {
+      await api.patch("/api/shop", { action: "change_slug", slug: slugifySubdomain(slugDraft) });
+      toast.success("Web address updated — your mini shop moved to the new name");
+      await load();
+      await refreshSession();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not rename");
     }
   }
 
@@ -155,6 +228,85 @@ export function ShopBuilderView() {
           <CardTitle className="font-heading text-base">Shop details</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Logo + web address */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-2xl border bg-background p-3">
+              <p className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                <ImagePlus className="size-3.5" /> Shop logo
+              </p>
+              <div className="flex items-center gap-3">
+                <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-dashed bg-card">
+                  {full.logoUrl ? (
+                     
+                    <img src={full.logoUrl} alt="Shop logo" className="size-full object-cover" />
+                  ) : (
+                    <ImagePlus className="size-6 text-muted-foreground" />
+                  )}
+                </div>
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    aria-label="Upload shop logo"
+                    onChange={(e) => uploadLogo(e.target.files?.[0])}
+                  />
+                  <div className="flex gap-1.5">
+                    <Button type="button" variant="outline" size="sm" className="bg-card" onClick={() => logoInputRef.current?.click()}>
+                      {full.logoUrl ? "Change" : "Upload"}
+                    </Button>
+                    {full.logoUrl && (
+                      <Button type="button" variant="ghost" size="sm" onClick={removeLogo}>
+                        <X className="size-3.5" /> Remove
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">Square PNG/JPG ≤500KB. Used on the mini shop, chat avatar and PWA icon.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border bg-background p-3">
+              <p className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                <Globe className="size-3.5" /> Web address (subdomain)
+              </p>
+              <div className="flex items-center gap-2">
+                <Input
+                  value={slugDraft}
+                  onChange={(e) => setSlugDraft(slugifySubdomain(e.target.value))}
+                  className="font-mono"
+                  aria-label="Subdomain"
+                />
+                <span className="shrink-0 rounded-xl bg-muted px-2.5 py-2 font-mono text-xs text-muted-foreground">.shopflow.app</span>
+              </div>
+              {slugDraft !== full.slug && (
+                <div className="mt-2 space-y-1.5">
+                  <p className={`flex items-center gap-1.5 text-xs ${slugCheck?.available ? "text-canopy" : slugCheck && !slugCheck.available ? "text-destructive" : "text-muted-foreground"}`}>
+                    {checkingSlug ? "Checking availability…" : slugCheck?.available ? (
+                      <><Check className="size-3.5" /> Available — save to move your shop here.</>
+                    ) : (
+                      slugCheck?.reason ?? "Checking availability…"
+                    )}
+                  </p>
+                  {slugCheck && !slugCheck.available && slugCheck.suggestions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {slugCheck.suggestions.map((s) => (
+                        <button key={s} onClick={() => setSlugDraft(s)} className="rounded-full border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-canopy">
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <Button type="button" size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={!slugCheck?.available || checkingSlug} onClick={saveSlug}>
+                    Move shop to this address
+                  </Button>
+                </div>
+              )}
+              {slugDraft === full.slug && <p className="mt-2 text-xs text-muted-foreground">Customers reach your shop at <span className="font-mono">{full.slug}.shopflow.app</span> (and <span className="font-mono">/s/{full.slug}</span>).</p>}
+            </div>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="sb-name">Shop name</Label>

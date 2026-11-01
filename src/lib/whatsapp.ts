@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import { runAgent } from "@/lib/agent";
+import { sendTelegramMessage } from "@/lib/telegram";
 
 // ── Signature verification (Meta X-Hub-Signature-256) ───────────────────────
 
@@ -50,45 +51,81 @@ export async function findShopForInbound(payload: any) {
   return db.shop.findFirst({ where: { whatsappStatus: "connected" } });
 }
 
-// ── Outbound (simulated provider delivery states) ───────────────────────────
+// ── Outbound (per-channel delivery + simulated provider states) ─────────
 
 export async function sendOutbound(opts: {
   shopId: string;
   conversationId: string;
   role: "agent" | "owner";
   body: string;
+  channel?: string;
   meta?: Record<string, unknown>;
 }) {
+  const channel = opts.channel ?? "whatsapp";
+
+  // Resolve the conversation for channel + provider addressing
+  const conversation = await db.conversation.findUnique({ where: { id: opts.conversationId } });
+
+  let provider = "simulated";
+  let providerMessageId: string | null = `sim.${randomUUID()}`;
+  let state = "sent";
+  const deliveryMeta: Record<string, unknown> = { delivery: "sent" };
+
+  if (channel === "telegram" && conversation) {
+    const shop = await db.shop.findUnique({ where: { id: opts.shopId } });
+    const chatId = conversation.customerPhone.startsWith("tg:") ? conversation.customerPhone.replace("tg:@", "@").replace("tg:", "") : conversation.customerPhone;
+    const sent = await sendTelegramMessage({
+      botToken: shop?.telegramBotToken ?? null,
+      chatId,
+      text: opts.body,
+    });
+    if (sent.ok) {
+      provider = "telegram";
+      providerMessageId = sent.providerMessageId;
+    } else if (sent.provider === "telegram") {
+      // A real token is configured but delivery failed — keep the durable record honest.
+      provider = "telegram";
+      providerMessageId = null;
+      state = "failed";
+      deliveryMeta.delivery = "failed";
+      deliveryMeta.error = sent.error;
+    }
+    // provider === "simulated" (no token) → sandbox delivery states below
+  }
+
   const message = await db.message.create({
     data: {
       conversationId: opts.conversationId,
       role: opts.role,
       content: opts.body,
-      meta: JSON.stringify({ delivery: "sent", ...(opts.meta ?? {}) }),
+      meta: JSON.stringify({ ...deliveryMeta, ...(opts.meta ?? {}) }),
     },
   });
   const outbound = await db.outboundMessage.create({
     data: {
       shopId: opts.shopId,
       conversationId: opts.conversationId,
-      provider: "simulated",
-      providerMessageId: `sim.${randomUUID()}`,
-      state: "sent",
+      provider,
+      providerMessageId,
+      state,
       body: opts.body,
     },
   });
-  // simulated provider callbacks
-  setTimeout(async () => {
-    try {
-      await db.outboundMessage.update({ where: { id: outbound.id }, data: { state: "delivered" } });
-      await patchMessageDelivery(message.id, "delivered");
-    } catch { /* noop */ }
-  }, 1400);
-  setTimeout(async () => {
-    try {
-      await patchMessageDelivery(message.id, "read");
-    } catch { /* noop */ }
-  }, 3800);
+
+  // simulated provider callbacks (real Telegram sends confirm via webhook instead)
+  if (state === "sent") {
+    setTimeout(async () => {
+      try {
+        await db.outboundMessage.update({ where: { id: outbound.id }, data: { state: "delivered" } });
+        await patchMessageDelivery(message.id, "delivered");
+      } catch { /* noop */ }
+    }, 1400);
+    setTimeout(async () => {
+      try {
+        await patchMessageDelivery(message.id, "read");
+      } catch { /* noop */ }
+    }, 3800);
+  }
   return message;
 }
 
@@ -119,12 +156,16 @@ export async function processInbound(opts: {
   providerMessageId: string;
   rawPayload: string;
   viaWebhook: boolean;
+  channel?: "whatsapp" | "telegram";
 }): Promise<InboundResult> {
+  const channel = opts.channel ?? "whatsapp";
+
   // 1. Durable, idempotent inbox: store before processing
-  const event = await db.whatsappEvent.upsert({
+  const event = await db.channelEvent.upsert({
     where: { providerMessageId: opts.providerMessageId },
     create: {
       shopId: opts.shopId,
+      channel,
       providerMessageId: opts.providerMessageId,
       payload: opts.rawPayload,
       status: "received",
@@ -135,10 +176,10 @@ export async function processInbound(opts: {
     return { conversationId: "", status: "duplicate" };
   }
 
-  // 2. Conversation (matched by normalized phone)
+  // 2. Conversation (matched by normalized phone within the channel)
   const digits = normalizePhone(opts.customerPhone);
   let conversation = await db.conversation.findFirst({
-    where: { shopId: opts.shopId, customerPhone: { contains: digits.slice(-9) }, channel: "whatsapp" },
+    where: { shopId: opts.shopId, customerPhone: { contains: digits ? digits.slice(-9) : opts.customerPhone.slice(-16) }, channel },
   });
   if (!conversation) {
     conversation = await db.conversation.create({
@@ -146,7 +187,7 @@ export async function processInbound(opts: {
         shopId: opts.shopId,
         customerName: opts.customerName || "Customer",
         customerPhone: opts.customerPhone,
-        channel: "whatsapp",
+        channel,
         status: "agent",
       },
     });
@@ -185,6 +226,7 @@ export async function processInbound(opts: {
     conversationId: conversation.id,
     role: "agent",
     body: run.reply,
+    channel,
     meta: { trace: run.trace, handoff: run.handoff },
   });
   await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
@@ -193,7 +235,7 @@ export async function processInbound(opts: {
 }
 
 async function markProcessed(eventId: string) {
-  await db.whatsappEvent.update({ where: { id: eventId }, data: { status: "processed" } });
+  await db.channelEvent.update({ where: { id: eventId }, data: { status: "processed" } });
 }
 
 /** Simulator: fabricate a Meta-style inbound event without a real WhatsApp connection. */
@@ -226,5 +268,30 @@ export async function simulateInbound(shopId: string, from: string, name: string
     providerMessageId,
     rawPayload: JSON.stringify(payload),
     viaWebhook: false,
+  });
+}
+
+/** Simulator for the Telegram channel — same durable pipeline, tagged telegram. */
+export async function simulateTelegramInbound(shopId: string, from: string, name: string, text: string) {
+  const update = {
+    update_id: Math.floor(100_000_000 + Math.random() * 899_999_999),
+    message: {
+      message_id: Math.floor(100_000 + Math.random() * 899_999),
+      from: { id: 900_000_001, is_bot: false, first_name: name },
+      chat: { id: 900_000_001, type: "private", first_name: name },
+      date: Math.floor(Date.now() / 1000),
+      text,
+    },
+  };
+  void from;
+  return processInbound({
+    shopId,
+    customerPhone: `tg:900000001`,
+    customerName: name,
+    text,
+    providerMessageId: `tg.${update.message.message_id}.${update.message.chat.id}`,
+    rawPayload: JSON.stringify(update),
+    viaWebhook: false,
+    channel: "telegram",
   });
 }

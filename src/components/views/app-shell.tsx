@@ -23,6 +23,7 @@ import {
   LogOut,
   Menu,
   ExternalLink,
+  BookOpen,
 } from "lucide-react";
 import { DashboardView } from "@/components/views/dashboard";
 import { InboxView } from "@/components/views/inbox";
@@ -33,9 +34,11 @@ import { ShopBuilderView } from "@/components/views/shop-builder";
 import { IntegrationsView } from "@/components/views/integrations";
 import { SettingsView } from "@/components/views/settings";
 
-type DashboardData = {
+export type DashboardData = {
   stats: { needsYou: number; agentEnabled: boolean; ordersToday: number; chatsToday: number; revenueToday: number; messagesToday: number };
-  shop: { name: string; slug: string; published: boolean; whatsappStatus: string };
+  shop: { name: string; slug: string; published: boolean; whatsappStatus: string; telegramStatus?: string };
+  recentChats?: { id: string; customerName: string; channel: string; status: string; lastMessageAt: string; lastMessage: string }[];
+  recentOrders?: { id: string; customerName: string; total: number; status: string; createdAt: string }[];
 };
 
 const NAV = [
@@ -127,6 +130,13 @@ export function AppShell({ route }: { route: string }) {
         </nav>
         <div className="mt-4 flex flex-col gap-1 border-t pt-4">
           {NAV.slice(6).map((n) => navItem(n))}
+          <button
+            onClick={() => navigate("/docs")}
+            className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+          >
+            <BookOpen className="size-[18px] shrink-0 opacity-80" />
+            <span className="flex-1 text-left">Documentation</span>
+          </button>
           <UserCard />
         </div>
       </aside>
@@ -147,6 +157,16 @@ export function AppShell({ route }: { route: string }) {
                 </SheetTitle>
                 <nav className="flex flex-col gap-1">
                   {NAV.map((n) => navItem(n, () => setMobileMore(false)))}
+                  <button
+                    onClick={() => {
+                      navigate("/docs");
+                      setMobileMore(false);
+                    }}
+                    className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                  >
+                    <BookOpen className="size-[18px] shrink-0 opacity-80" />
+                    <span className="flex-1 text-left">Documentation</span>
+                  </button>
                 </nav>
               </SheetContent>
             </Sheet>

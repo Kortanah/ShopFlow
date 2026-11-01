@@ -2,6 +2,9 @@ import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
 import { sendOutbound } from "@/lib/whatsapp";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 type Params = { params: Promise<{ id: string }> };
 
 /** Owner sends a manual message (only allowed when the owner holds the chat). */

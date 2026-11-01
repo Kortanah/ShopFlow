@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { simulateInbound } from "@/lib/whatsapp";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 /**
  * Public customer-side demo: used by the mini shop's "chat with the shop" preview.
  * Runs the exact same pipeline as the real webhook, tagged as simulated.

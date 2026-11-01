@@ -6,6 +6,9 @@ import {
   verifyWebhookSignature,
 } from "@/lib/whatsapp";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 /** Meta webhook verification handshake. */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -45,8 +48,9 @@ export async function POST(req: Request) {
 
   const shop = await findShopForInbound(payload);
   if (!shop) {
-    await db.whatsappEvent.create({
+    await db.channelEvent.create({
       data: {
+        channel: "whatsapp",
         providerMessageId: inbound.providerMessageId,
         payload: raw,
         status: "failed",

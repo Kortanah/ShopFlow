@@ -1,0 +1,511 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
+import { api, money, timeAgo } from "@/lib/client";
+import { navigate } from "@/lib/router";
+import { useSession } from "@/components/session";
+import { toast } from "sonner";
+import {
+  Activity, Bot, Loader2, MessageSquare, Package, Plus, RefreshCw, ShieldCheck, Store, Trash2, Users, X,
+} from "lucide-react";
+
+type Overview = {
+  stats: { users: number; shops: number; conversations: number; orders: number; revenue: number; messages: number; events: number; outbound: number; needsOwner: number };
+  recentUsers: { id: string; email: string; name: string | null; role: string; suspended: boolean; createdAt: string }[];
+  recentShops: { id: string; name: string; slug: string; published: boolean; whatsappStatus: string; telegramStatus: string; createdAt: string }[];
+  ai: { defaultModel: string; allowedModels: string[] };
+};
+type AdminUser = {
+  id: string; email: string; name: string | null; role: string; suspended: boolean; provider: string; createdAt: string;
+  memberships: { role: string; shop: { name: string; slug: string } }[];
+  _count: { sessions: number };
+};
+type AdminShop = {
+  id: string; name: string; slug: string; published: boolean; whatsappStatus: string; telegramStatus: string; createdAt: string; logoUrl: string | null;
+  members: { user: { email: string; name: string | null } }[];
+  _count: { products: number; conversations: number; orders: number };
+};
+
+const MODEL_PRESETS = ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash", "glm-4-32b-0414-128k"];
+
+export function AdminView() {
+  const { user, loading } = useSession();
+  const [denied, setDenied] = useState(false);
+  const [overview, setOverview] = useState<Overview | null>(null);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user) navigate("/auth");
+  }, [loading, user]);
+
+  const load = useCallback(async () => {
+    try {
+      setOverview(await api.get<Overview>("/api/admin/overview"));
+      setDenied(false);
+    } catch {
+      // admin APIs answer 404 for anyone without the admin role — mirror that here
+      setDenied(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [user, load]);
+
+  if (loading || !user) {
+    return <div className="grid min-h-screen place-items-center bg-background"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
+  }
+  if (denied) {
+    // Non-admins see the same "not found" experience as any unknown URL. No hints.
+    return (
+      <div className="grid min-h-screen place-items-center bg-background px-4">
+        <div className="max-w-sm text-center">
+          <p className="font-heading text-5xl font-extrabold text-muted-foreground/40">404</p>
+          <p className="mt-3 text-sm text-muted-foreground">This page does not exist.</p>
+          <Button className="mt-5 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/")}>
+            Back to ShopFlow
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="border-b bg-sidebar">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 md:px-6">
+          <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
+            <ShieldCheck className="size-3" /> PLATFORM ADMIN
+          </Badge>
+          <span className="text-sm text-muted-foreground">{user.email}</span>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" size="sm" className="gap-2 bg-card" onClick={load}>
+              <RefreshCw className="size-3.5" /> Refresh
+            </Button>
+            <Button variant="outline" size="sm" className="bg-card" onClick={() => navigate("/app")}>
+              Owner app
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-6 md:px-6">
+        <Tabs defaultValue="overview">
+          <TabsList className="mb-5 flex-wrap">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="users">Users</TabsTrigger>
+            <TabsTrigger value="shops">Shops</TabsTrigger>
+            <TabsTrigger value="ai">AI model</TabsTrigger>
+            <TabsTrigger value="events">Events</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview">
+            {overview && <OverviewTab data={overview} />}
+          </TabsContent>
+          <TabsContent value="users"><UsersTab /></TabsContent>
+          <TabsContent value="shops"><ShopsTab /></TabsContent>
+          <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
+          <TabsContent value="events"><EventsTab /></TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}
+
+function StatCard({ label, value, icon: Icon, tint }: { label: string; value: string | number; icon: React.ComponentType<{ className?: string }>; tint: string }) {
+  return (
+    <div className="rounded-2xl border-2 bg-card p-4 shadow-chunky">
+      <div className={`mb-2.5 grid size-9 place-items-center rounded-lg ${tint}`}>
+        <Icon className="size-4.5" />
+      </div>
+      <p className="font-heading text-2xl font-bold">{value}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+function OverviewTab({ data }: { data: Overview }) {
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Users" value={data.stats.users} icon={Users} tint="text-canopy bg-canopy/10" />
+        <StatCard label="Shops" value={data.stats.shops} icon={Store} tint="text-canopy bg-canopy/10" />
+        <StatCard label="Conversations" value={data.stats.conversations} icon={MessageSquare} tint="text-marigold-foreground bg-marigold/20" />
+        <StatCard label="Orders" value={data.stats.orders} icon={Package} tint="text-marigold-foreground bg-marigold/20" />
+        <StatCard label="Platform revenue" value={money(data.stats.revenue)} icon={Package} tint="text-canopy bg-canopy/10" />
+        <StatCard label="Messages stored" value={data.stats.messages} icon={MessageSquare} tint="text-canopy bg-canopy/10" />
+        <StatCard label="Webhook events" value={data.stats.events} icon={Activity} tint="text-canopy bg-canopy/10" />
+        <StatCard label="Outbound sends" value={data.stats.outbound} icon={Activity} tint="text-canopy bg-canopy/10" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+          <p className="mb-3 font-heading font-bold">Newest users</p>
+          <div className="space-y-1.5">
+            {data.recentUsers.map((u) => (
+              <div key={u.id} className="flex items-center justify-between rounded-xl border bg-background px-3 py-2 text-sm">
+                <span className="min-w-0 truncate">{u.name ?? u.email}</span>
+                <Badge variant="outline" className={`rounded-full ${u.role === "admin" ? "border-transparent bg-foreground text-background" : ""}`}>{u.role}</Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+          <p className="mb-3 font-heading font-bold">Newest shops</p>
+          <div className="space-y-1.5">
+            {data.recentShops.map((s) => (
+              <div key={s.id} className="flex items-center justify-between rounded-xl border bg-background px-3 py-2 text-sm">
+                <span className="min-w-0 truncate font-semibold">{s.name} <span className="font-mono text-xs text-muted-foreground">/{s.slug}</span></span>
+                <span className="flex gap-1">
+                  <Badge variant="outline" className="rounded-full text-[10px]">{s.whatsappStatus === "connected" ? "WA ✓" : "WA ✗"}</Badge>
+                  <Badge variant="outline" className="rounded-full text-[10px]">{s.telegramStatus === "connected" ? "TG ✓" : "TG ✗"}</Badge>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UsersTab() {
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [q, setQ] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ users: AdminUser[] }>(`/api/admin/users?q=${encodeURIComponent(q)}`);
+      setUsers(res.users);
+    } catch {
+      toast.error("Could not load users");
+    }
+  }, [q]);
+
+  useEffect(() => {
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  async function patch(id: string, data: Record<string, unknown>) {
+    try {
+      await api.patch(`/api/admin/users/${id}`, data);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Update failed");
+    }
+  }
+
+  async function remove(id: string, email: string) {
+    if (!confirm(`Delete ${email} permanently? Their shop data is removed too.`)) return;
+    try {
+      await api.del(`/api/admin/users/${id}`);
+      toast.success("User deleted");
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
+    }
+  }
+
+  return (
+    <div className="rounded-3xl border-2 bg-card shadow-chunky">
+      <div className="border-b p-4">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by email or name…" className="max-w-sm" aria-label="Search users" />
+      </div>
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="pl-5">User</TableHead>
+            <TableHead>Shop</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Active sessions</TableHead>
+            <TableHead>Joined</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead className="pr-5 text-right">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {(users ?? []).map((u) => (
+            <TableRow key={u.id}>
+              <TableCell className="pl-5">
+                <p className="text-sm font-semibold">{u.name ?? "—"}</p>
+                <p className="text-xs text-muted-foreground">{u.email}</p>
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground">
+                {u.memberships.length ? u.memberships.map((m) => `${m.shop.name} (${m.role})`).join(", ") : "—"}
+              </TableCell>
+              <TableCell>
+                <Badge variant="outline" className={`rounded-full ${u.role === "admin" ? "border-transparent bg-foreground text-background" : ""}`}>{u.role}</Badge>
+              </TableCell>
+              <TableCell className="text-sm">{u._count.sessions}</TableCell>
+              <TableCell className="text-xs text-muted-foreground">{timeAgo(u.createdAt)}</TableCell>
+              <TableCell>
+                <div className="flex items-center gap-2">
+                  <Switch checked={!u.suspended} onCheckedChange={(v) => patch(u.id, { suspended: !v })} aria-label={`Suspend ${u.email}`} />
+                  <span className="text-xs text-muted-foreground">{u.suspended ? "Suspended" : "Active"}</span>
+                </div>
+              </TableCell>
+              <TableCell className="pr-5">
+                <div className="flex justify-end gap-1">
+                  <Button variant="outline" size="sm" className="h-7 bg-card px-2 text-xs" onClick={() => patch(u.id, { role: u.role === "admin" ? "user" : "admin" })}>
+                    {u.role === "admin" ? "Demote" : "Make admin"}
+                  </Button>
+                  <Button variant="ghost" size="icon" className="size-7 text-destructive" aria-label={`Delete ${u.email}`} onClick={() => remove(u.id, u.email)}>
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+          {users !== null && users.length === 0 && (
+            <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No users match.</TableCell></TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function ShopsTab() {
+  const [shops, setShops] = useState<AdminShop[] | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ shops: AdminShop[] }>("/api/admin/shops");
+      setShops(res.shops);
+    } catch {
+      toast.error("Could not load shops");
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  async function patch(id: string, data: Record<string, unknown>) {
+    try {
+      await api.patch(`/api/admin/shops/${id}`, data);
+      await load();
+    } catch {
+      toast.error("Update failed");
+    }
+  }
+
+  async function remove(id: string, name: string) {
+    if (!confirm(`Delete shop "${name}" and all of its data?`)) return;
+    try {
+      await api.del(`/api/admin/shops/${id}`);
+      toast.success("Shop deleted");
+      await load();
+    } catch {
+      toast.error("Delete failed");
+    }
+  }
+
+  return (
+    <div className="rounded-3xl border-2 bg-card shadow-chunky">
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="pl-5">Shop</TableHead>
+            <TableHead>Owner</TableHead>
+            <TableHead>Catalog / Chats / Orders</TableHead>
+            <TableHead>Channels</TableHead>
+            <TableHead>Public</TableHead>
+            <TableHead>Created</TableHead>
+            <TableHead className="pr-5 text-right">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {(shops ?? []).map((s) => (
+            <TableRow key={s.id}>
+              <TableCell className="pl-5">
+                <p className="text-sm font-semibold">{s.name}</p>
+                <p className="font-mono text-xs text-muted-foreground">{s.slug}.shopflow.app</p>
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground">{s.members.map((m) => m.user.email).join(", ") || "—"}</TableCell>
+              <TableCell className="text-sm">{s._count.products} / {s._count.conversations} / {s._count.orders}</TableCell>
+              <TableCell>
+                <div className="flex gap-1">
+                  <Badge variant="outline" className={`rounded-full text-[10px] ${s.whatsappStatus === "connected" ? "border-transparent bg-canopy text-canopy-foreground" : ""}`}>WhatsApp</Badge>
+                  <Badge variant="outline" className={`rounded-full text-[10px] ${s.telegramStatus === "connected" ? "border-transparent bg-canopy text-canopy-foreground" : ""}`}>Telegram</Badge>
+                </div>
+              </TableCell>
+              <TableCell>
+                <Switch checked={s.published} onCheckedChange={(v) => patch(s.id, { published: v })} aria-label={`Publish ${s.name}`} />
+              </TableCell>
+              <TableCell className="text-xs text-muted-foreground">{timeAgo(s.createdAt)}</TableCell>
+              <TableCell className="pr-5 text-right">
+                <Button variant="ghost" size="icon" className="size-7 text-destructive" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id, s.name)}>
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+          {shops !== null && shops.length === 0 && (
+            <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No shops yet.</TableCell></TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function AiTab({ ai, onSaved }: { ai: { defaultModel: string; allowedModels: string[] }; onSaved: () => void }) {
+  const [defaultModel, setDefaultModel] = useState(ai.defaultModel);
+  const [models, setModels] = useState<string[]>(ai.allowedModels);
+  const [custom, setCustom] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true);
+    try {
+      await api.put("/api/admin/settings", { defaultModel, allowedModels: models });
+      toast.success("AI model configuration saved — applies to the next message in every shop");
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addCustom() {
+    const m = custom.trim();
+    if (!m || models.includes(m)) return;
+    setModels((ms) => [...ms, m]);
+    setCustom("");
+  }
+
+  return (
+    <div className="max-w-2xl space-y-5 rounded-3xl border-2 bg-card p-6 shadow-chunky">
+      <div>
+        <h3 className="flex items-center gap-2 font-heading text-lg font-bold"><Bot className="size-5 text-canopy" /> AI model configuration</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          The platform default runs any shop whose configured model isn't allowed. Owners pick models from this allow-list on
+          their Agent brain page.
+        </p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Allowed models</p>
+        <div className="flex flex-wrap gap-2">
+          {models.map((m) => (
+            <Badge key={m} variant="outline" className={`gap-1.5 rounded-full px-3 py-1.5 font-mono text-xs ${m === defaultModel ? "border-transparent bg-canopy text-canopy-foreground" : "bg-background"}`}>
+              {m}
+              {m === defaultModel && <span className="text-[10px] font-bold uppercase">default</span>}
+              <button
+                onClick={() => setModels((ms) => ms.filter((x) => x !== m))}
+                aria-label={`Remove ${m}`}
+                className="rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive"
+              >
+                <X className="size-3" />
+              </button>
+            </Badge>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Add a model id…" className="max-w-xs font-mono" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())} />
+          <Button variant="outline" className="gap-1.5 bg-card" onClick={addCustom}>
+            <Plus className="size-3.5" /> Add
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">Common presets: {MODEL_PRESETS.join(" · ")}</p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Default model</p>
+        <div className="flex flex-wrap gap-2">
+          {models.map((m) => (
+            <button
+              key={m}
+              onClick={() => setDefaultModel(m)}
+              className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
+                m === defaultModel ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
+              }`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || models.length === 0}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : "Save AI configuration"}
+      </Button>
+    </div>
+  );
+}
+
+function EventsTab() {
+  const [data, setData] = useState<{
+    events: { id: string; channel: string; providerMessageId: string; status: string; error: string | null; receivedAt: string; shop: { name: string; slug: string } | null }[];
+    outbound: { id: string; provider: string; state: string; body: string; createdAt: string; shop: { name: string; slug: string } | null }[];
+  } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.get("/api/admin/events"));
+    } catch {
+      toast.error("Could not load events");
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+        <p className="mb-3 font-heading font-bold">Webhook events (all channels)</p>
+        <div className="thin-scroll max-h-96 space-y-1.5 overflow-y-auto">
+          {(data?.events ?? []).map((e) => (
+            <div key={e.id} className="rounded-xl border bg-background px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${e.status === "processed" ? "border-transparent bg-canopy text-canopy-foreground" : e.status === "failed" ? "border-transparent bg-destructive text-white" : ""}`}>
+                  {e.status}
+                </Badge>
+                <Badge variant="outline" className="rounded-full px-2 py-0 text-[10px]">{e.channel}</Badge>
+                <span className="text-muted-foreground">{e.shop?.name ?? "—"}</span>
+                <span className="ml-auto shrink-0 text-muted-foreground">{timeAgo(e.receivedAt)}</span>
+              </div>
+              <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">{e.providerMessageId}{e.error ? ` · ${e.error}` : ""}</p>
+            </div>
+          ))}
+          {data !== null && data.events.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No webhook events yet.</p>}
+        </div>
+      </div>
+      <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+        <p className="mb-3 font-heading font-bold">Outbound deliveries</p>
+        <div className="thin-scroll max-h-96 space-y-1.5 overflow-y-auto">
+          {(data?.outbound ?? []).map((o) => (
+            <div key={o.id} className="rounded-xl border bg-background px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${o.state === "read" ? "border-transparent bg-canopy text-canopy-foreground" : o.state === "failed" ? "border-transparent bg-destructive text-white" : ""}`}>
+                  {o.state}
+                </Badge>
+                <Badge variant="outline" className="rounded-full px-2 py-0 text-[10px]">{o.provider}</Badge>
+                <span className="text-muted-foreground">{o.shop?.name ?? "—"}</span>
+                <span className="ml-auto shrink-0 text-muted-foreground">{timeAgo(o.createdAt)}</span>
+              </div>
+              <p className="mt-1 truncate">{o.body}</p>
+            </div>
+          ))}
+          {data !== null && data.outbound.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No outbound messages yet.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}

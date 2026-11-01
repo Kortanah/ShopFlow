@@ -9,7 +9,7 @@ import { useSession } from "@/components/session";
 import { api, money, timeAgo } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { ArrowRight, Bot, Copy, ExternalLink, Inbox, MessageSquare, Package, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bot, Copy, ExternalLink, Inbox, MessageSquare, Package, Send, TriangleAlert } from "lucide-react";
 import type { DashboardData } from "@/components/views/app-shell";
 
 export function DashboardView({ dash, refreshDash }: { dash: DashboardData | null; refreshDash: () => Promise<void> }) {
@@ -121,6 +121,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
+                    {c.channel === "telegram" ? <Send className="size-3 shrink-0 text-sky-600" aria-label="Telegram" /> : <MessageSquare className="size-3 shrink-0 text-canopy" aria-label="WhatsApp" />}
                     <span className="truncate text-sm font-semibold">{c.customerName}</span>
                     <StatusBadge status={c.status} />
                   </span>
@@ -129,7 +130,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
                 <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(c.lastMessageAt)}</span>
               </button>
             ))}
-            {!dash?.recentChats.length && (
+            {!(dash?.recentChats ?? []).length && (
               <div className="py-8 text-center">
                 <BotMascot size={90} mood="sleepy" className="mx-auto opacity-80" />
                 <p className="mt-2 text-sm text-muted-foreground">No customer chats yet — share your shop link!</p>
@@ -192,7 +193,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
         <CardContent>
           {(dash?.recentOrders ?? []).length ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {dash!.recentOrders.map((o) => (
+              {(dash?.recentOrders ?? []).map((o) => (
                 <div key={o.id} className="rounded-xl border bg-background p-4">
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-semibold">{o.customerName}</p>

@@ -10,7 +10,14 @@ import { BotMascot, EmptyInbox } from "@/components/brand";
 import { useSession } from "@/components/session";
 import { api, clockTime, timeAgo } from "@/lib/client";
 import { toast } from "sonner";
-import { Check, CheckCheck, ChevronLeft, Loader2, MessageSquarePlus, Send, Sparkles, UserRound } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, Loader2, MessageCircle, MessageSquarePlus, Send, Sparkles, UserRound } from "lucide-react";
+import { CHANNEL_LABEL } from "@/lib/channels";
+
+function ChannelIcon({ channel, className = "" }: { channel: string; className?: string }) {
+  if (channel === "telegram") return <Send className={`size-3 text-sky-600 ${className}`} aria-label="Telegram" />;
+  if (channel === "test") return <Sparkles className={`size-3 text-muted-foreground ${className}`} aria-label="Test" />;
+  return <MessageCircle className={`size-3 text-canopy ${className}`} aria-label="WhatsApp" />;
+}
 
 type Conv = {
   id: string;
@@ -37,12 +44,13 @@ export function InboxView() {
   const [convs, setConvs] = useState<Conv[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "needs_owner" | "agent" | "owner">("all");
+  const [channelFilter, setChannelFilter] = useState<"all" | "whatsapp" | "telegram">("all");
   const [testOpen, setTestOpen] = useState(false);
 
   const loadList = useCallback(async () => {
     try {
-      const res = await api.get<{ conversations: Conv[] }>("/api/conversations?channel=whatsapp");
-      setConvs(res.conversations);
+      const res = await api.get<{ conversations: Conv[] }>("/api/conversations");
+      setConvs(res.conversations.filter((c) => c.channel !== "test"));
       setOpenId((cur) => cur ?? res.conversations.find((c) => c.status === "needs_owner")?.id ?? res.conversations[0]?.id ?? null);
     } catch {
       setConvs([]);
@@ -56,14 +64,18 @@ export function InboxView() {
     return () => clearInterval(t);
   }, [loadList]);
 
-  const filtered = useMemo(() => (convs ?? []).filter((c) => (filter === "all" ? true : c.status === filter)), [convs, filter]);
+  const filtered = useMemo(
+    () =>
+      (convs ?? []).filter((c) => (filter === "all" ? true : c.status === filter)).filter((c) => (channelFilter === "all" ? true : c.channel === channelFilter)),
+    [convs, filter, channelFilter]
+  );
 
   return (
     <div className="mx-auto max-w-6xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-heading text-2xl font-bold">WhatsApp inbox</h2>
-          <p className="text-sm text-muted-foreground">The agent replies automatically — jump in whenever a chat needs you.</p>
+          <h2 className="font-heading text-2xl font-bold">Chats</h2>
+          <p className="text-sm text-muted-foreground">WhatsApp & Telegram in one inbox — the agent replies automatically, jump in whenever a chat needs you.</p>
         </div>
         <SimulateButton onDone={() => { loadList(); setTestOpen(true); }} slug={shop?.slug ?? ""} />
       </div>
@@ -71,6 +83,19 @@ export function InboxView() {
       <div className="grid overflow-hidden rounded-3xl border-2 bg-card shadow-lift lg:grid-cols-[340px_1fr]">
         {/* List */}
         <div className={`border-b lg:border-b-0 lg:border-r ${openId ? "hidden lg:block" : "block"}`}>
+          <div className="flex gap-1.5 overflow-x-auto border-b p-3 no-scrollbar">
+            {(["all", "whatsapp", "telegram"] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setChannelFilter(f)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  channelFilter === f ? "bg-canopy text-canopy-foreground" : "bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {f === "all" ? "All channels" : CHANNEL_LABEL[f]}
+              </button>
+            ))}
+          </div>
           <div className="flex gap-1.5 overflow-x-auto p-3 no-scrollbar">
             {(["all", "needs_owner", "agent", "owner"] as const).map((f) => (
               <button
@@ -123,18 +148,23 @@ export function InboxView() {
 function SimulateButton({ slug, onDone }: { slug: string; onDone: () => void }) {
   const [name, setName] = useState("Jordan P.");
   const [text, setText] = useState("Hi! Do you have sourdough left today?");
+  const [channel, setChannel] = useState<"whatsapp" | "telegram">("whatsapp");
   const [busy, setBusy] = useState(false);
 
   async function run() {
     setBusy(true);
     try {
-      await api.post("/api/public/simulate", {
-        slug,
-        name,
-        text,
-        from: `+1 555 ${Math.floor(1000 + Math.random() * 9000)}`,
-      });
-      toast.success("Customer message delivered");
+      if (channel === "telegram") {
+        await api.post("/api/integrations", { action: "send_test_message", channel, text, });
+      } else {
+        await api.post("/api/public/simulate", {
+          slug,
+          name,
+          text,
+          from: `+1 555 ${Math.floor(1000 + Math.random() * 9000)}`,
+        });
+      }
+      toast.success(`${CHANNEL_LABEL[channel]} message delivered`);
       onDone();
     } catch {
       toast.error("Could not simulate the message");
@@ -155,10 +185,24 @@ function SimulateButton({ slug, onDone }: { slug: string; onDone: () => void }) 
           <DialogTitle className="font-heading">Pretend to be a customer</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          Sends a WhatsApp message through the real pipeline (webhook inbox → agent → reply) so you can watch it arrive in your inbox.
+          Sends a message on the chosen channel through the real pipeline (webhook inbox → agent → reply) so you can watch it arrive in your inbox.
         </p>
         <div className="space-y-3">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" aria-label="Customer name" />
+          <div className="grid grid-cols-2 gap-2">
+            {(["whatsapp", "telegram"] as const).map((c) => (
+              <button
+                key={c}
+                onClick={() => setChannel(c)}
+                className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-colors ${
+                  channel === c ? "border-canopy bg-canopy/10 text-canopy" : "bg-card text-muted-foreground"
+                }`}
+              >
+                {c === "whatsapp" ? <MessageCircle className="size-4" /> : <Send className="size-4" />}
+                {CHANNEL_LABEL[c]}
+              </button>
+            ))}
+          </div>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" aria-label="Customer name" disabled={channel === "telegram"} />
           <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" aria-label="Message" />
           <Button className="w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={run} disabled={busy || !slug}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : "Send message"}
@@ -187,6 +231,7 @@ function ConvItem({ conv, active, onClick }: { conv: Conv; active: boolean; onCl
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
+          <ChannelIcon channel={conv.channel} />
           <span className="truncate text-sm font-bold">{conv.customerName}</span>
           {conv.status === "needs_owner" && <span className="size-2 shrink-0 animate-pulse rounded-full bg-marigold" />}
         </span>
@@ -271,8 +316,11 @@ function ChatPanel({ convId, convs, onChange, onBack }: { convId: string; convs:
           {conv?.customerName?.slice(0, 1) ?? "?"}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-bold">{conv?.customerName ?? "…"}</p>
-          <p className="truncate text-xs text-muted-foreground">{conv?.customerPhone}</p>
+          <p className="flex items-center gap-1.5 truncate text-sm font-bold">
+            <ChannelIcon channel={conv?.channel ?? "whatsapp"} />
+            {conv?.customerName ?? "…"}
+          </p>
+          <p className="truncate text-xs text-muted-foreground">{conv?.customerPhone} · {CHANNEL_LABEL[conv?.channel ?? "whatsapp"]}</p>
         </div>
         <div className="flex items-center gap-2.5">
           <span className="hidden text-xs font-medium text-muted-foreground sm:inline">

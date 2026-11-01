@@ -80,6 +80,38 @@ export function analyzeFlow(nodes: FlowNode[], edges: FlowEdge[]) {
   };
 }
 
+// ── AI model resolution (admin-controlled) ──────────────────────────────────
+
+export type AiSettings = { defaultModel: string; allowedModels: string[] };
+
+export const FALLBACK_AI_SETTINGS: AiSettings = {
+  defaultModel: "glm-4.6",
+  allowedModels: ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash", "glm-4-32b-0414-128k"],
+};
+
+export async function getAiSettings(): Promise<AiSettings> {
+  const row = await db.systemSetting.findUnique({ where: { key: "ai" } });
+  if (!row) return FALLBACK_AI_SETTINGS;
+  try {
+    const parsed = JSON.parse(row.value) as Partial<AiSettings>;
+    return {
+      defaultModel: parsed.defaultModel ?? FALLBACK_AI_SETTINGS.defaultModel,
+      allowedModels: Array.isArray(parsed.allowedModels) && parsed.allowedModels.length
+        ? parsed.allowedModels
+        : FALLBACK_AI_SETTINGS.allowedModels,
+    };
+  } catch {
+    return FALLBACK_AI_SETTINGS;
+  }
+}
+
+/** The shop's configured model, validated against the admin's allow-list. */
+async function resolveModel(profileModel: string | null | undefined, settings: AiSettings) {
+  const wanted = (profileModel ?? "").trim();
+  if (wanted && settings.allowedModels.includes(wanted)) return wanted;
+  return settings.defaultModel;
+}
+
 // ── System prompt ───────────────────────────────────────────────────────────
 
 async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
@@ -150,7 +182,10 @@ async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
       : "If a question is outside your info, say you will check with the owner."
   );
 
-  return { system: parts.join("\n\n"), caps, shop, profile };
+  const settings = await getAiSettings();
+  const model = await resolveModel(profile.modelName, settings);
+
+  return { system: parts.join("\n\n"), caps, shop, profile, model, settings };
 }
 
 // ── Tool execution ──────────────────────────────────────────────────────────
@@ -288,7 +323,7 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
   const started = Date.now();
   const built = await buildSystemPrompt(shopId, { isTest: !!opts.isTest });
   if (!built) throw new Error("Agent profile missing");
-  const { system, caps, shop, profile } = built;
+  const { system, caps, shop, profile, model } = built;
 
   const conversation = await db.conversation.findUnique({
     where: { id: conversationId },
@@ -329,7 +364,7 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
     let content = "";
     for (let attempt = 0; attempt < 2 && !content; attempt++) {
       try {
-        content = await callLLM(profile.modelName, messages);
+        content = await callLLM(model, messages);
       } catch (err) {
         console.error("[agent] LLM call failed", err);
       }
@@ -374,6 +409,6 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
   return {
     reply,
     handoff,
-    trace: { knowledge, tools: trace, model: profile.modelName, rounds, latencyMs: Date.now() - started },
+    trace: { knowledge, tools: trace, model, rounds, latencyMs: Date.now() - started },
   };
 }

@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { createSession, verifyPassword, jsonError } from "@/lib/auth";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const email = String(body?.email ?? "").trim().toLowerCase();
@@ -9,6 +12,9 @@ export async function POST(req: Request) {
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return jsonError("Wrong email or password.", 401);
   }
+  if (user.suspended) {
+    return jsonError("This account has been suspended. Contact the ShopFlow team.", 403);
+  }
   await createSession(user.id);
-  return Response.json({ user: { id: user.id, email: user.email, name: user.name } });
+  return Response.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
 }

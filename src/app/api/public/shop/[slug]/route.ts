@@ -1,5 +1,8 @@
 import { db } from "@/lib/db";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 /** Public mini-shop data — only published shops are exposed. */
 export async function GET(_req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -18,7 +21,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       about: shop.about,
       address: shop.address,
       hours: shop.hours,
+      logoUrl: shop.logoUrl,
       whatsappNumber: shop.whatsappStatus === "connected" ? shop.whatsappNumber : null,
+      telegramBotUsername: shop.telegramStatus === "connected" ? shop.telegramBotUsername : null,
       accent: shop.accent,
     },
     products: shop.products.map((p) => ({

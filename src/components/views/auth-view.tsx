@@ -18,9 +18,11 @@ export function AuthView() {
 
   async function finish(provider: string) {
     await refresh();
-    const me = await api.get<{ user: unknown; shop: { onboardingDone: boolean } | null }>("/api/auth/me");
+    const me = await api.get<{ user: { role?: string } | null; shop: { onboardingDone: boolean } | null }>("/api/auth/me");
     toast.success(`Signed in ${provider === "google" ? "with Google (demo)" : ""} 👋`.replace("  ", " "));
-    navigate(me.shop ? "/app" : "/onboarding");
+    // Platform admins have no shop — send them straight to the hidden admin console.
+    if (!me.shop && me.user?.role === "admin") navigate("/admin");
+    else navigate(me.shop ? "/app" : "/onboarding");
   }
 
   async function submit(mode: "login" | "signup", form: FormData) {

@@ -19,9 +19,13 @@ export function LandingView() {
             <a href="#how" className="hover:text-foreground">How it works</a>
             <a href="#agent" className="hover:text-foreground">The agent</a>
             <a href="#canvas" className="hover:text-foreground">Flow canvas</a>
+            <button onClick={() => navigate("/docs")} className="hover:text-foreground">Documentation</button>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
+            <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={() => navigate("/docs")}>
+              Documentation
+            </Button>
             <Button variant="outline" size="sm" onClick={() => navigate("/s/marigold-market")}>
               Demo shop
             </Button>
@@ -40,10 +44,10 @@ export function LandingView() {
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 md:px-6 lg:grid-cols-2 lg:py-20">
             <div>
               <Badge className="mb-5 gap-1.5 rounded-full bg-marigold px-3.5 py-1.5 text-[13px] font-semibold text-marigold-foreground hover:bg-marigold">
-                <Sparkles className="size-3.5" /> Your AI shopkeeper for WhatsApp
+                <Sparkles className="size-3.5" /> Your AI shopkeeper for WhatsApp & Telegram
               </Badge>
               <h1 className="font-heading text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl lg:text-[3.4rem]">
-                Turn WhatsApp into a shop, run by an <span className="squiggle">AI agent</span>.
+                Turn WhatsApp & Telegram into a shop, run by an <span className="squiggle">AI agent</span>.
               </h1>
               <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
                 ShopFlow gives your business a mini website and an AI shopkeeper that answers customers in chat, checks
@@ -83,8 +87,8 @@ export function LandingView() {
                 },
                 {
                   illo: <IlloConnectChat className="h-36 w-full" />,
-                  title: "2 · Connect WhatsApp",
-                  body: "Link your WhatsApp Business number. Customers keep chatting with you where they already are — no new app to install.",
+                  title: "2 · Connect your channels",
+                  body: "Link your WhatsApp Business number and a Telegram bot. Customers keep chatting where they already are — no new app to install.",
                 },
                 {
                   illo: <IlloAgentReply className="h-36 w-full" />,
@@ -170,7 +174,7 @@ export function LandingView() {
               <CanvasPreviewImg />
             </div>
             <div className="mx-auto mt-8 flex max-w-3xl flex-wrap justify-center gap-2.5">
-              {["Trigger: WhatsApp message", "AI Agent", "Reply on WhatsApp", "Business Info", "Product Catalog", "Google Sheet: read", "Google Sheet: add row", "Create order", "Hand off to owner"].map((chip) => (
+              {["Trigger: WhatsApp / Telegram message", "AI Agent", "Reply to customer", "Business Info", "Product Catalog", "Google Sheet: read", "Google Sheet: add row", "Create order", "Hand off to owner"].map((chip) => (
                 <Badge key={chip} variant="outline" className="rounded-full border-2 bg-background px-4 py-1.5 text-[13px] shadow-chunky">
                   {chip}
                 </Badge>
@@ -211,6 +215,7 @@ export function LandingView() {
           </div>
           <div className="flex flex-wrap items-center justify-center gap-5 text-sm text-muted-foreground">
             <button className="hover:text-foreground" onClick={() => navigate("/auth")}>Sign in</button>
+            <button className="hover:text-foreground" onClick={() => navigate("/docs")}>Documentation</button>
             <button className="hover:text-foreground" onClick={() => navigate("/s/marigold-market")}>Demo shop</button>
             <span>Demo build · {new Date().getFullYear()}</span>
           </div>

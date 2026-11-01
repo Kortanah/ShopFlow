@@ -48,6 +48,7 @@ export async function getSessionUser() {
     include: { user: true },
   });
   if (!session || session.expiresAt < new Date()) return null;
+  if (session.user.suspended) return null; // suspended accounts cannot hold sessions
   return session.user;
 }
 
@@ -63,15 +64,26 @@ export async function getShopForUser(userId: string) {
 
 export type AuthContext = {
   user: { id: string; email: string; name: string | null };
-  shop: Awaited<ReturnType<typeof getShopForUser>>;
+  shop: NonNullable<Awaited<ReturnType<typeof getShopForUser>>>;
 };
 
 export async function requireUser() {
   const user = await getSessionUser();
   if (!user) return null;
-  return { id: user.id, email: user.email, name: user.name };
+  return { id: user.id, email: user.email, name: user.name, role: user.role };
 }
 
+/**
+ * Strict developer-only guard for the hidden /admin area.
+ * Every admin API route must call this — default deny, no exceptions.
+ */
+export async function requireAdmin() {
+  const user = await getSessionUser();
+  if (!user || user.role !== "admin") return null;
+  return { id: user.id, email: user.email, name: user.name, role: user.role };
+}
+
+/** Authenticated user that owns a shop — every shop API route scopes through this. */
 export async function requireShopContext(): Promise<AuthContext | null> {
   const user = await getSessionUser();
   if (!user) return null;

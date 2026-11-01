@@ -8,7 +8,7 @@ import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { LogoMark } from "@/components/brand";
 import { toast } from "sonner";
-import { Clock, MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, X } from "lucide-react";
+import { Clock, Download, MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, X } from "lucide-react";
 
 type PublicShop = {
   name: string;
@@ -17,7 +17,9 @@ type PublicShop = {
   about: string | null;
   address: string | null;
   hours: string | null;
+  logoUrl: string | null;
   whatsappNumber: string | null;
+  telegramBotUsername: string | null;
   accent: string;
 };
 type PublicProduct = {
@@ -40,6 +42,8 @@ export function MiniShopView({ slug }: { slug: string }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const [installHint, setInstallHint] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -51,6 +55,72 @@ export function MiniShopView({ slug }: { slug: string }) {
       }
     })();
   }, [slug]);
+
+  // ── PWA wiring: per-shop manifest, favicon, service worker, install prompt ──
+  useEffect(() => {
+    const s = data?.shop;
+    if (!s) return;
+    const head = document.head;
+
+    // manifest for this shop
+    const manifestUrl = `/api/public/shop/${s.slug}/manifest`;
+    let link = head.querySelector<HTMLLinkElement>("link[rel=manifest][data-sf]");
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = "manifest";
+      link.setAttribute("data-sf", "1");
+      head.appendChild(link);
+    }
+    link.href = manifestUrl;
+
+    // favicon uses the shop logo when present
+    let icon = head.querySelector<HTMLLinkElement>("link[rel=icon][data-sf]");
+    if (!icon) {
+      icon = document.createElement("link");
+      icon.rel = "icon";
+      icon.setAttribute("data-sf", "1");
+      head.appendChild(icon);
+    }
+    icon.href = s.logoUrl ?? "/demo/icons/icon-192.png";
+
+    // theme color matches the shop accent
+    let meta = head.querySelector<HTMLMetaElement>("meta[name=theme-color][data-sf]");
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.setAttribute("data-sf", "1");
+      head.appendChild(meta);
+    }
+    meta.content = ACCENT[s.accent] ?? ACCENT.marigold;
+
+    // service worker (offline shell)
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    // capture the browser's install prompt
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvent(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+  }, [data]);
+
+  async function installApp() {
+    if (installEvent) {
+      try {
+        await installEvent.prompt();
+        const choice = await (installEvent as unknown as { userChoice: Promise<{ outcome: string }> }).userChoice;
+        if (choice.outcome === "accepted") toast.success("Shop added to your home screen 🎉");
+        setInstallEvent(null);
+      } catch {
+        setInstallHint(true);
+      }
+    } else {
+      setInstallHint(true);
+    }
+  }
 
   const categories = useMemo(() => ["All", ...Array.from(new Set((data?.products ?? []).map((p) => p.category ?? "Other")))], [data]);
   const products = useMemo(
@@ -78,6 +148,11 @@ export function MiniShopView({ slug }: { slug: string }) {
         .map((i) => `• ${i.qty}× ${i.product.name} — ${money(i.product.price * i.qty)}`)
         .join("\n")}\nTotal: ${money(cartTotal)}`;
     return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+  }
+
+  function telegramLink() {
+    const username = data?.shop.telegramBotUsername ?? "";
+    return `https://t.me/${username}`;
   }
 
   if (notFound) {
@@ -116,7 +191,16 @@ export function MiniShopView({ slug }: { slug: string }) {
               <h1 className="mt-1 font-heading text-3xl font-extrabold drop-shadow-sm">{shop.name}</h1>
               {shop.tagline && <p className="mt-1.5 text-sm opacity-90">{shop.tagline}</p>}
             </div>
-            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/20 text-2xl backdrop-blur">🛍️</span>
+            {shop.logoUrl ? (
+               
+              <img
+                src={shop.logoUrl}
+                alt={`${shop.name} logo`}
+                className="size-14 shrink-0 rounded-2xl border-2 border-white/60 bg-white/20 object-cover backdrop-blur"
+              />
+            ) : (
+              <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/20 text-2xl backdrop-blur">🛍️</span>
+            )}
           </div>
           <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold">
             {shop.hours && (
@@ -136,14 +220,36 @@ export function MiniShopView({ slug }: { slug: string }) {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-32 pt-5">
         {shop.about && <p className="mb-5 rounded-2xl border-2 bg-card p-4 text-sm leading-relaxed text-muted-foreground shadow-chunky">{shop.about}</p>}
 
-        {/* Order on WhatsApp CTA */}
-        {shop.whatsappNumber ? (
-          <a href={waOrderLink()} target="_blank" rel="noreferrer" className="mb-6 flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
-            <MessageCircle className="size-5" /> Order on WhatsApp
-          </a>
-        ) : (
-          <p className="mb-6 rounded-2xl border-2 border-dashed px-5 py-4 text-center text-sm text-muted-foreground">This shop hasn't connected WhatsApp yet.</p>
-        )}
+        {/* Order channels CTA */}
+        <div className="mb-6 grid gap-2.5">
+          {shop.whatsappNumber ? (
+            <a href={waOrderLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
+              <MessageCircle className="size-5" /> Order on WhatsApp
+            </a>
+          ) : (
+            <p className="rounded-2xl border-2 border-dashed px-5 py-4 text-center text-sm text-muted-foreground">This shop hasn't connected WhatsApp yet.</p>
+          )}
+          {shop.telegramBotUsername && (
+            <a href={telegramLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl border-2 bg-card px-5 py-3.5 font-heading text-sm font-bold shadow-chunky transition-transform hover:-translate-y-0.5">
+              <Send className="size-4 text-sky-600" /> Chat on Telegram
+            </a>
+          )}
+        </div>
+
+        {/* PWA install — "download this shop" as an app */}
+        <button
+          onClick={installApp}
+          className="mb-6 flex w-full items-center gap-3 rounded-2xl border-2 bg-card p-3.5 text-left shadow-chunky transition-colors hover:bg-accent/40"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-marigold/20 text-marigold-foreground">
+            <Download className="size-4.5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">Download {shop.name} as an app</span>
+            <span className="block text-xs text-muted-foreground">Installs on your phone's home screen — opens like a real shop app.</span>
+          </span>
+          <Download className="size-4 shrink-0 text-muted-foreground" />
+        </button>
 
         {/* Category chips */}
         <div className="mb-4 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -204,7 +310,7 @@ export function MiniShopView({ slug }: { slug: string }) {
         {products.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No products in this category yet.</p>}
 
         {/* Chat preview entry */}
-        {shop.whatsappNumber && (
+        {(shop.whatsappNumber || shop.telegramBotUsername) && (
           <button
             onClick={() => setChatOpen(true)}
             className="mt-8 flex w-full items-center gap-3 rounded-3xl border-2 bg-card p-4 text-left shadow-chunky transition-colors hover:bg-accent/40"
@@ -214,7 +320,7 @@ export function MiniShopView({ slug }: { slug: string }) {
             </span>
             <span className="flex-1">
               <span className="block text-sm font-bold">Not ready to order?</span>
-              <span className="block text-xs text-muted-foreground">Try the shop's AI assistant right here — it answers like it does on WhatsApp.</span>
+              <span className="block text-xs text-muted-foreground">Try the shop's AI assistant right here — it answers like it does on WhatsApp & Telegram.</span>
             </span>
             <Send className="size-4 text-muted-foreground" />
           </button>
@@ -303,7 +409,22 @@ export function MiniShopView({ slug }: { slug: string }) {
       </Sheet>
 
       {/* Chat preview */}
-      <ChatPreview open={chatOpen} onClose={() => setChatOpen(false)} slug={slug} shopName={shop.name} accent={accent} waHref={waOrderLink()} />
+      <ChatPreview open={chatOpen} onClose={() => setChatOpen(false)} slug={slug} shopName={shop.name} accent={accent} waHref={waOrderLink()} logoUrl={shop.logoUrl} />
+
+      {/* Install instructions (shown when the browser can't prompt natively) */}
+      <Sheet open={installHint} onOpenChange={setInstallHint}>
+        <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
+          <SheetHeader className="pb-2">
+            <SheetTitle className="flex items-center gap-2 font-heading">Install {shop.name} on your phone</SheetTitle>
+          </SheetHeader>
+          <div className="space-y-2.5 text-sm text-muted-foreground">
+            <p><strong className="text-foreground">iPhone (Safari):</strong> tap the Share button <span className="inline-block rounded border px-1.5 py-0.5 text-xs">↑</span> → "Add to Home Screen".</p>
+            <p><strong className="text-foreground">Android (Chrome):</strong> tap the ⋮ menu → "Install app" / "Add to Home screen".</p>
+            <p className="rounded-xl bg-secondary px-3 py-2 text-xs text-secondary-foreground">The shop gets its own icon — {shop.logoUrl ? "your logo" : "the ShopFlow mark"} — and opens full-screen like a native app.</p>
+          </div>
+          <Button className="mt-4 w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setInstallHint(false)}>Got it</Button>
+        </SheetContent>
+      </Sheet>
 
       {/* Footer */}
       <footer className="mt-auto border-t bg-card">
@@ -324,7 +445,7 @@ function omit(obj: Record<string, number>, key: string) {
   return rest;
 }
 
-function ChatPreview({ open, onClose, slug, shopName, accent, waHref }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string }) {
+function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string; logoUrl: string | null }) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -367,7 +488,12 @@ function ChatPreview({ open, onClose, slug, shopName, accent, waHref }: { open: 
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="bottom" className="mx-auto flex h-[88vh] flex-col rounded-t-3xl p-0 sm:bottom-4 sm:right-auto sm:left-1/2 sm:top-16 sm:h-[82vh] sm:w-[420px] sm:-translate-x-1/2 sm:rounded-3xl">
         <SheetHeader className="flex-row items-center gap-3 space-y-0 border-b p-4" style={{ background: accent }}>
-          <span className="grid size-10 place-items-center rounded-full bg-white/25 font-heading text-sm font-bold text-white">{shopName.slice(0, 1)}</span>
+          {logoUrl ? (
+             
+            <img src={logoUrl} alt="" className="size-10 rounded-full border-2 border-white/60 object-cover" />
+          ) : (
+            <span className="grid size-10 place-items-center rounded-full bg-white/25 font-heading text-sm font-bold text-white">{shopName.slice(0, 1)}</span>
+          )}
           <div className="flex-1">
             <SheetTitle className="font-heading text-base text-white">{shopName}</SheetTitle>
             <p className="text-[11px] text-white/85">AI shopkeeper · replies instantly</p>

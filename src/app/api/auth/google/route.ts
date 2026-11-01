@@ -1,6 +1,9 @@
 import { db } from "@/lib/db";
 import { createSession } from "@/lib/auth";
 
+// Route reads session/DB — never cache.
+export const dynamic = "force-dynamic";
+
 /**
  * Demo "Continue with Google": in this sandbox there is no real Google OAuth app,
  * so this signs into a sandbox demo identity. Swap for NextAuth GoogleProvider in production.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,10 +9,26 @@ import { Wordmark, BotMascot } from "@/components/brand";
 import { useSession } from "@/components/session";
 import { api, ApiError } from "@/lib/client";
 import { navigate } from "@/lib/router";
+import { slugifySubdomain } from "@/lib/channels";
 import { toast } from "sonner";
-import { Check, Loader2, Plus, Trash2 } from "lucide-react";
+import { Check, Globe, ImagePlus, Loader2, Plus, Send, Trash2, X } from "lucide-react";
 
 type Draft = { name: string; price: string; category: string };
+type SubCheck = { slug: string; available: boolean; reason: string | null; suggestions: string[] } | null;
+
+/** Downscale an image file to a ≤512px PNG data URL so uploads stay small. */
+async function fileToPngDataUrl(file: File, max = 512): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  return canvas.toDataURL("image/png");
+}
 
 export function OnboardingView() {
   const { user, shop, loading, refresh } = useSession();
@@ -25,10 +41,17 @@ export function OnboardingView() {
   const [about, setAbout] = useState("");
   const [address, setAddress] = useState("");
   const [hours, setHours] = useState("");
+  const [subdomain, setSubdomain] = useState("");
+  const [subCheck, setSubCheck] = useState<SubCheck>(null);
+  const [checking, setChecking] = useState(false);
+  const [logoData, setLogoData] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
   // step 2
   const [drafts, setDrafts] = useState<Draft[]>([{ name: "", price: "", category: "" }]);
   // step 3
   const [waNumber, setWaNumber] = useState("");
+  const [tgToken, setTgToken] = useState("");
+  const [tgUsername, setTgUsername] = useState("");
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -41,16 +64,64 @@ export function OnboardingView() {
       setName((n) => n || shop.name || "");
       setTagline((t) => t || shop.tagline || "");
       setWaNumber((w) => w || shop.whatsappNumber || "");
+      setSubdomain((s) => s || shop.slug || "");
       setStep((s) => Math.max(s, shop.onboardingStep || 1));
     }
   }, [shop]);
 
+  // Live subdomain availability check (debounced)
+  useEffect(() => {
+    const slug = slugifySubdomain(subdomain);
+    if (!slug || slug.length < 3) {
+      setSubCheck(null);
+      return;
+    }
+    setChecking(true);
+    const t = setTimeout(() => {
+      api
+        .get<NonNullable<SubCheck>>(`/api/public/subdomain?slug=${encodeURIComponent(slug)}`)
+        .then(setSubCheck)
+        .catch(() => setSubCheck(null))
+        .finally(() => setChecking(false));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [subdomain]);
+
+  async function pickLogo(file: File | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await fileToPngDataUrl(file);
+      setLogoData(dataUrl);
+      toast.success("Logo ready — it will brand your mini shop and its app icon");
+    } catch {
+      toast.error("Could not read that image — try a PNG or JPG");
+    }
+  }
+
   async function saveStep1(e: React.FormEvent) {
     e.preventDefault();
+    const slug = slugifySubdomain(subdomain);
+    if (subCheck && !subCheck.available) {
+      toast.error(subCheck.reason ?? "That name is taken — pick another");
+      return;
+    }
     setBusy(true);
     try {
-      await api.post("/api/onboarding", { step: 1, business: { name, tagline, about, address, hours } });
+      await api.post("/api/onboarding", {
+        step: 1,
+        subdomain: slug,
+        business: { name, tagline, about, address, hours },
+      });
       await refresh();
+      // upload the logo once the shop exists (new accounts included)
+      if (logoData) {
+        try {
+          await api.post("/api/shop/logo", { dataUrl: logoData });
+          await refresh();
+        } catch {
+          toast.error("Logo could not be saved — you can upload it later in the shop builder");
+        }
+      }
       setStep(2);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Could not save");
@@ -82,7 +153,12 @@ export function OnboardingView() {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.post("/api/onboarding", { step: 3, whatsappNumber: waNumber });
+      await api.post("/api/onboarding", {
+        step: 3,
+        whatsappNumber: waNumber,
+        telegramBotToken: tgToken.trim() || undefined,
+        telegramBotUsername: tgUsername.trim() || undefined,
+      });
       await refresh();
       setDone(true);
       toast.success("Your shop is live! 🎉");
@@ -100,15 +176,31 @@ export function OnboardingView() {
           <BotMascot size={150} mood="wave" className="mx-auto" />
           <h1 className="mt-4 font-heading text-3xl font-bold">{name || "Your shop"} is open! 🎉</h1>
           <p className="mt-2 text-muted-foreground">
-            Your mini shop is published and the agent is on duty on WhatsApp. Let's look at your dashboard.
+            Your mini shop is live at <span className="font-bold text-foreground">{slugifySubdomain(subdomain)}.shopflow.app</span> and the agent is on
+            duty on WhatsApp{tgToken ? " and Telegram" : ""}.
           </p>
-          <Button size="lg" className="mt-6 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/app")}>
-            Go to dashboard
-          </Button>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button size="lg" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/app")}>
+              Go to dashboard
+            </Button>
+            <Button size="lg" variant="outline" className="bg-card" onClick={() => navigate(`/s/${slugifySubdomain(subdomain)}`)}>
+              View mini shop
+            </Button>
+          </div>
         </div>
       </div>
     );
   }
+
+  const subState = (() => {
+    const slug = slugifySubdomain(subdomain);
+    if (!slug) return { ok: null as boolean | null, msg: "Your shop's web address — pick it like a domain name." };
+    if (slug.length < 3) return { ok: false, msg: "At least 3 characters." };
+    if (checking) return { ok: null, msg: "Checking availability…" };
+    if (!subCheck) return { ok: null, msg: "Checking availability…" };
+    if (subCheck.available) return { ok: true, msg: `${slug}.shopflow.app is available 🎉` };
+    return { ok: false, msg: subCheck.reason ?? "That name is taken — choose another." };
+  })();
 
   return (
     <div className="min-h-screen bg-background">
@@ -141,10 +233,88 @@ export function OnboardingView() {
               </div>
             </div>
             <div className="mt-6 space-y-4">
+              {/* Logo upload */}
+              <div className="flex items-center gap-4 rounded-2xl border bg-background p-3">
+                <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl border-2 border-dashed bg-card">
+                  {logoData ? (
+                     
+                    <img src={logoData} alt="Shop logo preview" className="size-full object-cover" />
+                  ) : shop?.logoUrl ? (
+                     
+                    <img src={shop.logoUrl} alt="Current shop logo" className="size-full object-cover" />
+                  ) : (
+                    <ImagePlus className="size-6 text-muted-foreground" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold">Shop logo (optional)</p>
+                  <p className="text-xs text-muted-foreground">Used on your mini shop header and as its app icon. Square works best.</p>
+                </div>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  aria-label="Upload shop logo"
+                  onChange={(e) => pickLogo(e.target.files?.[0])}
+                />
+                {logoData && (
+                  <Button type="button" variant="ghost" size="icon" className="size-8" aria-label="Remove logo" onClick={() => setLogoData(null)}>
+                    <X className="size-4" />
+                  </Button>
+                )}
+                <Button type="button" variant="outline" size="sm" className="bg-card" onClick={() => logoInputRef.current?.click()}>
+                  {logoData ? "Change" : "Upload"}
+                </Button>
+              </div>
+
               <div className="space-y-1.5">
                 <Label htmlFor="ob-name">Shop name *</Label>
                 <Input id="ob-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Marigold Market" required minLength={2} />
               </div>
+
+              {/* Subdomain picker */}
+              <div className="space-y-1.5">
+                <Label htmlFor="ob-sub" className="flex items-center gap-1.5">
+                  <Globe className="size-3.5" /> Web address (subdomain) *
+                </Label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Input
+                      id="ob-sub"
+                      value={subdomain}
+                      onChange={(e) => setSubdomain(slugifySubdomain(e.target.value))}
+                      placeholder="marigold-market"
+                      className="pr-2 font-mono"
+                      required
+                      aria-describedby="ob-sub-help"
+                    />
+                    {checking && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+                  </div>
+                  <span className="shrink-0 rounded-xl bg-muted px-3 py-2.5 font-mono text-sm text-muted-foreground">.shopflow.app</span>
+                </div>
+                <p id="ob-sub-help" className={`flex items-center gap-1.5 text-xs ${subState.ok === true ? "text-canopy" : subState.ok === false ? "text-destructive" : "text-muted-foreground"}`}>
+                  {subState.ok === true && <Check className="size-3.5" />}
+                  {subState.ok === false && <X className="size-3.5" />}
+                  {subState.msg}
+                </p>
+                {subCheck && !subCheck.available && subCheck.suggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-muted-foreground">Free right now:</span>
+                    {subCheck.suggestions.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setSubdomain(s)}
+                        className="rounded-full border bg-card px-2.5 py-1 font-mono text-xs font-semibold text-canopy transition-colors hover:bg-canopy/10"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-1.5">
                 <Label htmlFor="ob-tag">Tagline</Label>
                 <Input id="ob-tag" value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Neighborhood goods, baked & brewed daily" />
@@ -164,7 +334,7 @@ export function OnboardingView() {
                 </div>
               </div>
             </div>
-            <Button type="submit" size="lg" className="mt-6 w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={busy}>
+            <Button type="submit" size="lg" className="mt-6 w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={busy || subState.ok === false}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : "Continue to products"}
             </Button>
           </form>
@@ -218,7 +388,7 @@ export function OnboardingView() {
                 Back
               </Button>
               <Button type="submit" className="flex-1 bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={busy}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : "Continue to WhatsApp"}
+                {busy ? <Loader2 className="size-4 animate-spin" /> : "Continue to channels"}
               </Button>
             </div>
           </form>
@@ -229,10 +399,9 @@ export function OnboardingView() {
             <div className="flex items-start gap-4">
               <BotMascot size={72} mood="wave" className="hidden sm:block" />
               <div>
-                <h1 className="font-heading text-2xl font-bold">Connect your WhatsApp Business number</h1>
+                <h1 className="font-heading text-2xl font-bold">Connect your channels</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Enter the number customers already message. In this sandbox the connection is simulated — the whole
-                  pipeline (webhook → agent → reply) runs for real against it.
+                  WhatsApp now, Telegram optional — you can connect or change channels any time under Integrations.
                 </p>
               </div>
             </div>
@@ -243,6 +412,18 @@ export function OnboardingView() {
                 Production note: connecting a real number uses the Meta WhatsApp Business API — Meta approval can take a
                 while, and first messages to new customers need approved templates (up to 48h). The webhook receiver,
                 durable inbox and agent pipeline are already wired for it.
+              </p>
+            </div>
+            <div className="mt-5 space-y-1.5 rounded-2xl border bg-background p-4">
+              <Label htmlFor="ob-tg" className="flex items-center gap-1.5">
+                <Send className="size-3.5" /> Telegram bot <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input id="ob-tg" value={tgUsername} onChange={(e) => setTgUsername(e.target.value)} placeholder="Bot username, e.g. MarigoldHelpBot" />
+                <Input value={tgToken} onChange={(e) => setTgToken(e.target.value)} placeholder="Token from @BotFather" autoComplete="off" />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Message <span className="font-bold">@BotFather</span> on Telegram → /newbot → paste the token here. Your agent then answers in that chat too.
               </p>
             </div>
             <div className="mt-6 flex gap-3">

@@ -36,8 +36,20 @@ const FLOW_EDGES = [
 ];
 
 async function main() {
-  // wipe previous demo content
-  await prisma.user.deleteMany({ where: { email: "owner@shopflow.demo" } });
+  // wipe previous demo content (shop first — it cascades to all its children)
+  await prisma.shop.deleteMany({ where: { slug: "marigold-market" } });
+  await prisma.user.deleteMany({ where: { email: { in: ["owner@shopflow.demo", "admin@shopflow.dev"] } } });
+
+  // Platform admin (developer) — manages users, shops and the AI model config at /admin
+  await prisma.user.create({
+    data: {
+      email: "admin@shopflow.dev",
+      name: "ShopFlow Developer",
+      passwordHash: hashPassword("Admin#2026-Flow"),
+      provider: "email",
+      role: "admin",
+    },
+  });
 
   const user = await prisma.user.create({
     data: {
@@ -58,6 +70,10 @@ async function main() {
       hours: "Mon–Sat 8:00–19:00, Sun 9:00–14:00",
       whatsappNumber: "+1 555 0142",
       whatsappStatus: "connected",
+      telegramBotUsername: "MarigoldHelpBot",
+      telegramBotToken: null, // sandbox: simulated delivery until a real BotFather token is set
+      telegramWebhookSecret: "sf-demo-secret-marigold",
+      telegramStatus: "connected",
       published: true,
       onboardingStep: 3,
       onboardingDone: true,
@@ -203,6 +219,24 @@ async function main() {
       messages: {
         create: [
           { role: "system", content: "Test chat started — messages here never reach real customers.", createdAt: ago(300) },
+        ],
+      },
+    },
+  });
+
+  // Telegram-channel conversation so the multi-channel inbox has a demo
+  await prisma.conversation.create({
+    data: {
+      shopId: shop.id,
+      customerName: "Kwame A.",
+      customerPhone: "tg:@kwame_a",
+      channel: "telegram",
+      status: "agent",
+      lastMessageAt: ago(34),
+      messages: {
+        create: [
+          { role: "customer", content: "Hey! Found you through Telegram — is the Calendula balm in stock?", createdAt: ago(40) },
+          { role: "agent", content: "Hi Kwame! 🌼 Yes — the Calendula Face Balm is in stock ($14, 30ml glass jar). Want me to hold one for counter pickup or arrange delivery?", createdAt: ago(34), meta: JSON.stringify({ trace: { knowledge: ["catalog"], tools: [], model: "glm-4.6", channel: "telegram" } }) },
         ],
       },
     },

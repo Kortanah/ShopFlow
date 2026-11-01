@@ -15,10 +15,14 @@ model User {
   name         String?
   passwordHash String?
   provider     String       @default("email") // email | google-demo
+  role         String       @default("user")  // user | admin (admin = platform developer)
+  suspended    Boolean      @default(false)  // admins can block sign-in
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   sessions     Session[]
   memberships  ShopMember[]
+
+  @@index([role])
 }
 
 model Session {
@@ -48,13 +52,18 @@ model ShopMember {
 model Shop {
   id              String   @id @default(cuid())
   name            String
-  slug            String   @unique
+  slug            String   @unique // doubles as the shop's subdomain: slug.shopflow.app
   tagline         String?
   about           String?
   address         String?
   hours           String?
+  logoUrl         String?  // uploaded logo, used across the mini shop + PWA icon
   whatsappNumber  String?
   whatsappStatus  String   @default("disconnected") // disconnected | pending | connected
+  telegramBotUsername String?
+  telegramBotToken    String? // BotFather token, server-side only
+  telegramWebhookSecret String? @default("") // X-Telegram-Bot-Api-Secret-Token check
+  telegramStatus  String   @default("disconnected") // disconnected | connected
   currency        String   @default("USD")
   accent          String   @default("marigold") // theme accent key
   published       Boolean  @default(false)
@@ -70,7 +79,7 @@ model Shop {
   conversations Conversation[]
   orders        Order[]
   sheets        Sheet[]
-  whatsappEvents WhatsappEvent[]
+  events        ChannelEvent[]
   outbound      OutboundMessage[]
 }
 
@@ -129,7 +138,7 @@ model Conversation {
   shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
   customerName  String
   customerPhone String
-  channel       String   @default("whatsapp") // whatsapp | test
+  channel       String   @default("whatsapp") // whatsapp | telegram | test
   status        String   @default("agent")    // agent | needs_owner | owner
   handoffReason String?
   unreadForOwner Int     @default(0)
@@ -139,6 +148,9 @@ model Conversation {
 
   messages Message[]
   orders   Order[]
+
+  @@index([shopId, channel, status])
+  @@index([shopId, lastMessageAt])
 }
 
 model Message {
@@ -149,6 +161,8 @@ model Message {
   content        String
   meta           String?  // JSON: agent trace (knowledge used, tool calls, handoff), delivery state
   createdAt      DateTime @default(now())
+
+  @@index([conversationId, createdAt])
 }
 
 // ── Orders ──────────────────────────────────────────────────────────────────
@@ -168,19 +182,32 @@ model Order {
   note           String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  @@index([shopId, status, createdAt])
 }
 
-// ── WhatsApp pipeline (durable inbox) ───────────────────────────────────────
+// ── Channel pipeline (durable inbox: WhatsApp + Telegram) ───────────────────
 
-model WhatsappEvent {
+model ChannelEvent {
   id                String   @id @default(cuid())
   shopId            String?
   shop              Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  channel           String   @default("whatsapp") // whatsapp | telegram
   providerMessageId String   @unique // idempotency key
   payload           String   // raw webhook payload, stored before processing
   status            String   @default("received") // received | processed | failed | duplicate
   error             String?
   receivedAt        DateTime @default(now())
+
+  @@index([shopId, receivedAt])
+}
+
+// ── Platform settings (developer/admin controlled) ──────────────────────────
+
+model SystemSetting {
+  key       String   @id
+  value     String   // JSON
+  updatedAt DateTime @updatedAt
 }
 
 model OutboundMessage {
