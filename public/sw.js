@@ -1,5 +1,5 @@
 /* ShopFlow mini-shop service worker — offline app shell for installed shops. */
-const CACHE = "shopflow-v1";
+const CACHE = "shopflow-v2";
 const SHELL = ["/", "/logo.svg"];
 
 self.addEventListener("install", (event) => {

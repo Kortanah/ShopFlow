@@ -223,40 +223,40 @@ function UsersTab() {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="pl-5">User</TableHead>
-            <TableHead>Shop</TableHead>
+            <TableHead className="pl-3 sm:pl-5">User</TableHead>
+            <TableHead className="hidden md:table-cell">Shop</TableHead>
             <TableHead>Role</TableHead>
-            <TableHead>Active sessions</TableHead>
-            <TableHead>Joined</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="pr-5 text-right">Actions</TableHead>
+            <TableHead className="hidden lg:table-cell">Active sessions</TableHead>
+            <TableHead className="hidden lg:table-cell">Joined</TableHead>
+            <TableHead className="hidden md:table-cell">Status</TableHead>
+            <TableHead className="pr-3 text-right sm:pr-5">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {(users ?? []).map((u) => (
             <TableRow key={u.id}>
-              <TableCell className="pl-5">
+              <TableCell className="pl-3 sm:pl-5">
                 <p className="text-sm font-semibold">{u.name ?? "—"}</p>
-                <p className="text-xs text-muted-foreground">{u.email}</p>
+                <p className="max-w-[9.5rem] truncate text-xs text-muted-foreground sm:max-w-none">{u.email}</p>
               </TableCell>
-              <TableCell className="text-xs text-muted-foreground">
+              <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
                 {u.memberships.length ? u.memberships.map((m) => `${m.shop.name} (${m.role})`).join(", ") : "—"}
               </TableCell>
               <TableCell>
-                <Badge variant="outline" className={`rounded-full ${u.role === "admin" ? "border-transparent bg-foreground text-background" : ""}`}>{u.role}</Badge>
+                <Badge variant="outline" className={`rounded-full px-2 ${u.role === "admin" ? "border-transparent bg-foreground text-background" : ""}`}>{u.role}</Badge>
               </TableCell>
-              <TableCell className="text-sm">{u._count.sessions}</TableCell>
-              <TableCell className="text-xs text-muted-foreground">{timeAgo(u.createdAt)}</TableCell>
-              <TableCell>
+              <TableCell className="hidden text-sm lg:table-cell">{u._count.sessions}</TableCell>
+              <TableCell className="hidden text-xs text-muted-foreground lg:table-cell">{timeAgo(u.createdAt)}</TableCell>
+              <TableCell className="hidden md:table-cell">
                 <div className="flex items-center gap-2">
                   <Switch checked={!u.suspended} onCheckedChange={(v) => patch(u.id, { suspended: !v })} aria-label={`Suspend ${u.email}`} />
                   <span className="text-xs text-muted-foreground">{u.suspended ? "Suspended" : "Active"}</span>
                 </div>
               </TableCell>
-              <TableCell className="pr-5">
+              <TableCell className="pr-2 sm:pr-5">
                 <div className="flex justify-end gap-1">
                   <Button variant="outline" size="sm" className="h-7 bg-card px-2 text-xs" onClick={() => patch(u.id, { role: u.role === "admin" ? "user" : "admin" })}>
-                    {u.role === "admin" ? "Demote" : "Make admin"}
+                    {u.role === "admin" ? "Demote" : "Promote"}
                   </Button>
                   <Button variant="ghost" size="icon" className="size-7 text-destructive" aria-label={`Delete ${u.email}`} onClick={() => remove(u.id, u.email)}>
                     <Trash2 className="size-3.5" />
@@ -318,25 +318,25 @@ function ShopsTab() {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="pl-5">Shop</TableHead>
-            <TableHead>Owner</TableHead>
-            <TableHead>Catalog / Chats / Orders</TableHead>
-            <TableHead>Channels</TableHead>
+            <TableHead className="pl-3 sm:pl-5">Shop</TableHead>
+            <TableHead className="hidden lg:table-cell">Owner</TableHead>
+            <TableHead className="hidden md:table-cell">Catalog / Chats / Orders</TableHead>
+            <TableHead className="hidden md:table-cell">Channels</TableHead>
             <TableHead>Public</TableHead>
-            <TableHead>Created</TableHead>
-            <TableHead className="pr-5 text-right">Actions</TableHead>
+            <TableHead className="hidden lg:table-cell">Created</TableHead>
+            <TableHead className="pr-3 text-right sm:pr-5">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {(shops ?? []).map((s) => (
             <TableRow key={s.id}>
-              <TableCell className="pl-5">
+              <TableCell className="pl-3 sm:pl-5">
                 <p className="text-sm font-semibold">{s.name}</p>
-                <p className="font-mono text-xs text-muted-foreground">{s.slug}.shopflow.app</p>
+                <p className="max-w-[11rem] truncate font-mono text-xs text-muted-foreground sm:max-w-none">{s.slug}.shopflow.app</p>
               </TableCell>
-              <TableCell className="text-xs text-muted-foreground">{s.members.map((m) => m.user.email).join(", ") || "—"}</TableCell>
-              <TableCell className="text-sm">{s._count.products} / {s._count.conversations} / {s._count.orders}</TableCell>
-              <TableCell>
+              <TableCell className="hidden text-xs text-muted-foreground lg:table-cell">{s.members.map((m) => m.user.email).join(", ") || "—"}</TableCell>
+              <TableCell className="hidden text-sm md:table-cell">{s._count.products} / {s._count.conversations} / {s._count.orders}</TableCell>
+              <TableCell className="hidden md:table-cell">
                 <div className="flex gap-1">
                   <Badge variant="outline" className={`rounded-full text-[10px] ${s.whatsappStatus === "connected" ? "border-transparent bg-canopy text-canopy-foreground" : ""}`}>WhatsApp</Badge>
                   <Badge variant="outline" className={`rounded-full text-[10px] ${s.telegramStatus === "connected" ? "border-transparent bg-canopy text-canopy-foreground" : ""}`}>Telegram</Badge>
@@ -345,8 +345,8 @@ function ShopsTab() {
               <TableCell>
                 <Switch checked={s.published} onCheckedChange={(v) => patch(s.id, { published: v })} aria-label={`Publish ${s.name}`} />
               </TableCell>
-              <TableCell className="text-xs text-muted-foreground">{timeAgo(s.createdAt)}</TableCell>
-              <TableCell className="pr-5 text-right">
+              <TableCell className="hidden text-xs text-muted-foreground lg:table-cell">{timeAgo(s.createdAt)}</TableCell>
+              <TableCell className="pr-3 text-right sm:pr-5">
                 <Button variant="ghost" size="icon" className="size-7 text-destructive" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id, s.name)}>
                   <Trash2 className="size-3.5" />
                 </Button>

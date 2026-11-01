@@ -190,17 +190,17 @@ export function OrdersView() {
             </div>
 
             <div className="overflow-x-auto">
-              <Table>
+              <Table className="[&_td]:px-1.5 [&_th]:px-1.5 sm:[&_td]:px-2 sm:[&_th]:px-2">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="pl-5">Order</TableHead>
+                    <TableHead className="pl-2 sm:pl-5">Order</TableHead>
                     <TableHead>Customer</TableHead>
-                    <TableHead>Items</TableHead>
+                    <TableHead className="hidden pl-2 sm:table-cell sm:pl-5">Items</TableHead>
                     <TableHead className="text-right">Total</TableHead>
-                    <TableHead>Via</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Placed</TableHead>
-                    <TableHead className="pr-5 text-right" aria-label="Open details" />
+                    <TableHead className="hidden md:table-cell">Via</TableHead>
+                    <TableHead className="hidden xs:table-cell">Status</TableHead>
+                    <TableHead className="hidden md:table-cell">Placed</TableHead>
+                    <TableHead className="pr-2 text-right sm:pr-5" aria-label="Open details" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -213,15 +213,16 @@ export function OrdersView() {
                         onClick={() => setSelected(o)}
                         className="cursor-pointer"
                       >
-                        <TableCell className="pl-5">
+                        <TableCell className="pl-2 sm:pl-5">
                           <span className="font-mono text-xs font-bold">#{o.id.slice(-6).toUpperCase()}</span>
-                          {o.note && <span className="mt-0.5 block max-w-36 truncate text-[11px] text-muted-foreground">{o.note}</span>}
+                          {o.note && <span className="mt-0.5 hidden max-w-36 truncate text-[11px] text-muted-foreground sm:block">{o.note}</span>}
+                          <span className="mt-0.5 block whitespace-nowrap text-[11px] text-muted-foreground md:hidden">{timeAgo(o.createdAt)}</span>
                         </TableCell>
                         <TableCell>
-                          <span className="block text-sm font-semibold">{o.customerName}</span>
-                          {o.customerPhone && <span className="block text-xs text-muted-foreground">{o.customerPhone}</span>}
+                          <span className="block max-w-[6.5rem] truncate text-sm font-semibold sm:max-w-none">{o.customerName}</span>
+                          {o.customerPhone && <span className="hidden text-xs text-muted-foreground sm:block">{o.customerPhone}</span>}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="hidden sm:table-cell">
                           <span className="text-sm">
                             {qty} item{qty === 1 ? "" : "s"} ·{" "}
                             <span className="text-muted-foreground">
@@ -233,15 +234,15 @@ export function OrdersView() {
                             </span>
                           </span>
                         </TableCell>
-                        <TableCell className="text-right font-heading font-bold">{money(o.total, shop?.currency)}</TableCell>
-                        <TableCell>{sourceBadge(o)}</TableCell>
-                        <TableCell><OrderBadge status={o.status} /></TableCell>
-                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{timeAgo(o.createdAt)}</TableCell>
-                        <TableCell className="pr-5 text-right">
+                        <TableCell className="whitespace-nowrap text-right font-heading font-bold">{money(o.total, shop?.currency)}</TableCell>
+                        <TableCell className="hidden md:table-cell">{sourceBadge(o)}</TableCell>
+                        <TableCell className="hidden xs:table-cell"><OrderBadge status={o.status} /></TableCell>
+                        <TableCell className="hidden whitespace-nowrap text-xs text-muted-foreground md:table-cell">{timeAgo(o.createdAt)}</TableCell>
+                        <TableCell className="pr-2 text-right sm:pr-5">
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="size-8"
+                            className="size-9 sm:size-8"
                             aria-label={`Open order #${o.id.slice(-6).toUpperCase()}`}
                             onClick={(e) => {
                               e.stopPropagation();

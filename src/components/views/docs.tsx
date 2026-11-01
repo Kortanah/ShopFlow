@@ -65,7 +65,8 @@ export function DocsView() {
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
             <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
-              Build your shop
+              <span className="max-xs:hidden">Build your shop</span>
+              <span className="hidden max-xs:inline">Build</span>
             </Button>
           </div>
         </div>

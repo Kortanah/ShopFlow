@@ -94,7 +94,7 @@ export function MiniShopView({ slug }: { slug: string }) {
     meta.content = ACCENT[s.accent] ?? ACCENT.marigold;
 
     // service worker (offline shell)
-    if ("serviceWorker" in navigator) {
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
 
@@ -295,11 +295,11 @@ export function MiniShopView({ slug }: { slug: string }) {
                         setCart((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + 1 }));
                         toast.success(`${p.name} added`);
                       }}
-                      className="grid size-9 place-items-center rounded-full text-white shadow-chunky transition-transform active:scale-90"
+                      className="grid size-11 place-items-center rounded-full text-white shadow-chunky transition-transform active:scale-90 sm:size-9"
                       style={{ background: accent }}
                       aria-label={`Add ${p.name} to order`}
                     >
-                      <Plus className="size-4.5" />
+                      <Plus className="size-5 sm:size-4.5" />
                     </button>
                   )}
                 </div>
@@ -361,19 +361,19 @@ export function MiniShopView({ slug }: { slug: string }) {
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    className="grid size-7 place-items-center rounded-full border"
+                    className="grid size-9 place-items-center rounded-full border sm:size-7"
                     onClick={() => setCart((c) => (qty > 1 ? { ...c, [product.id]: qty - 1 } : omit(c, product.id)))}
                     aria-label="Decrease quantity"
                   >
-                    <Minus className="size-3" />
+                    <Minus className="size-3.5 sm:size-3" />
                   </button>
                   <span className="w-5 text-center text-sm font-bold">{qty}</span>
                   <button
-                    className="grid size-7 place-items-center rounded-full border"
+                    className="grid size-9 place-items-center rounded-full border sm:size-7"
                     onClick={() => setCart((c) => ({ ...c, [product.id]: qty + 1 }))}
                     aria-label="Increase quantity"
                   >
-                    <Plus className="size-3" />
+                    <Plus className="size-3.5 sm:size-3" />
                   </button>
                 </div>
                 <p className="w-16 text-right text-sm font-bold">{money(product.price * qty)}</p>

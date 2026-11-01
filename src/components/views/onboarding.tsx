@@ -353,8 +353,8 @@ export function OnboardingView() {
             </div>
             <div className="mt-6 space-y-3">
               {drafts.map((d, i) => (
-                <div key={i} className="grid grid-cols-[1fr_92px_1fr_36px] items-end gap-2 rounded-2xl border bg-background p-3">
-                  <div className="space-y-1">
+                <div key={i} className="grid grid-cols-[1fr_1fr_36px] items-end gap-2 rounded-2xl border bg-background p-3 sm:grid-cols-[1fr_92px_1fr_36px]">
+                  <div className="col-span-3 space-y-1 sm:col-span-1">
                     <Label className="text-xs">Product</Label>
                     <Input value={d.name} onChange={(e) => setDrafts((ds) => ds.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Sourdough loaf" />
                   </div>
