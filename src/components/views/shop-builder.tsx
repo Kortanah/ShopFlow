@@ -201,7 +201,7 @@ export function ShopBuilderView() {
         <CardContent className="space-y-4">
           {/* Logo + web address */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-2xl border bg-background p-3">
+            <div className="min-w-0 rounded-2xl border bg-background p-3">
               <p className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
                 <ImagePlus className="size-3.5" /> Shop logo
               </p>
@@ -223,7 +223,7 @@ export function ShopBuilderView() {
                     aria-label="Upload shop logo"
                     onChange={(e) => uploadLogo(e.target.files?.[0])}
                   />
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <Button type="button" variant="outline" size="sm" className="bg-card" onClick={() => logoInputRef.current?.click()}>
                       {full.logoUrl ? "Change" : "Upload"}
                     </Button>
@@ -238,7 +238,7 @@ export function ShopBuilderView() {
               </div>
             </div>
 
-            <div className="rounded-2xl border bg-background p-3">
+            <div className="min-w-0 rounded-2xl border bg-background p-3">
               <p className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
                 <Globe className="size-3.5" /> Web address (subdomain)
               </p>

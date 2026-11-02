@@ -454,7 +454,7 @@ export function IntegrationsView() {
                 Run a test message
               </Button>
               {!data.whatsapp.real && (
-                <Button variant="outline" className="gap-2 bg-card" onClick={() => setWizardOpen(true)}>
+                <Button variant="outline" className="shrink whitespace-normal bg-card" onClick={() => setWizardOpen(true)}>
                   <ShieldCheck className="size-4" /> Upgrade to the real Meta connection
                 </Button>
               )}
