@@ -7,9 +7,16 @@ import { decryptSecret } from "@/lib/crypto";
 
 // ── Signature verification (Meta X-Hub-Signature-256) ───────────────────────
 
-export function verifyWebhookSignature(rawBody: string, signatureHeader: string | null, extraSecret?: string | null): boolean {
+/**
+ * Meta signs every webhook with the App Secret of the app that owns the
+ * subscription. A deployment can legitimately have several: the platform Meta
+ * app (admin panel), per-shop secrets, or the env fallback. Any match accepts.
+ */
+export function verifyWebhookSignature(rawBody: string, signatureHeader: string | null, extraSecrets?: (string | null | undefined)[]): boolean {
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
-  const secrets = [process.env.WHATSAPP_APP_SECRET || "shopflow-demo-secret", extraSecret ?? null].filter(Boolean) as string[];
+  const secrets = [process.env.WHATSAPP_APP_SECRET || "shopflow-demo-secret", ...(extraSecrets ?? [])].filter(
+    (s): s is string => Boolean(s)
+  );
   const given = signatureHeader.slice("sha256=".length);
   return secrets.some((secret) => {
     const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
@@ -43,16 +50,42 @@ function normalizePhone(phone: string) {
   return phone.replace(/[^0-9]/g, "");
 }
 
-/** v1: one WhatsApp number per deployment — resolve by `to`, else first connected shop. */
+/**
+ * Normalize a phone for matching: digits only, leading zeros stripped (some
+ * countries/entries keep a trunk "0" inside the display number, e.g.
+ * "+32 077 65 66 66" vs Meta's "+3277656666" — after stripping, both tails match).
+ */
+function phoneTailKey(phone: string, tail = 8): string {
+  const digits = normalizePhone(phone).replace(/^0+/, "");
+  return digits.slice(-tail);
+}
+
+/**
+ * Resolve which shop a Meta webhook belongs to, in order of certainty:
+ *  1. exact Phone Number ID match (the webhook carries `metadata.phone_number_id`)
+ *  2. display phone tail match (tolerant of leading zeros / spacing)
+ *  3. the only connected shop that can actually deliver (has real credentials)
+ *  4. any connected shop
+ */
 export async function findShopForInbound(payload: any) {
-  const to = payload?.entry?.[0]?.changes?.[0]?.value?.metadata?.display_phone_number;
-  const digits = to ? normalizePhone(String(to)) : "";
-  if (digits) {
-    const shops = await db.shop.findMany({ where: { whatsappStatus: "connected" } });
-    const match = shops.find((s) => normalizePhone(s.whatsappNumber ?? "").endsWith(digits.slice(-9)));
+  const meta = payload?.entry?.[0]?.changes?.[0]?.value?.metadata;
+  const shops = await db.shop.findMany({ where: { whatsappStatus: "connected" } });
+  if (!shops.length) return null;
+
+  const phoneNumberId = String(meta?.phone_number_id ?? "");
+  if (phoneNumberId) {
+    const byId = shops.find((s) => s.waPhoneNumberId === phoneNumberId);
+    if (byId) return byId;
+  }
+
+  const to = String(meta?.display_phone_number ?? "");
+  if (to) {
+    const tail = phoneTailKey(to);
+    const match = shops.find((s) => phoneTailKey(s.whatsappNumber ?? "") === tail);
     if (match) return match;
   }
-  return db.shop.findFirst({ where: { whatsappStatus: "connected" } });
+
+  return shops.find((s) => Boolean(s.waAccessToken && s.waPhoneNumberId)) ?? shops[0];
 }
 
 // ── Meta Cloud API (real connection) ────────────────────────────────────────
@@ -97,6 +130,20 @@ export async function verifyWhatsAppCredentials(opts: { accessToken: string; pho
   }
 }
 
+/** Human guidance for Meta's most common Cloud API rejections. */
+function explainMetaError(message: string): string {
+  if (/(#131030|not in allowed list)/i.test(message)) {
+    return `${message} — Your WhatsApp app is in development mode: add the customer's number under Meta → WhatsApp → API Setup → "To" allow list, or switch the app to Live mode, and replies will deliver.`;
+  }
+  if (/(#131047|re-engagement message)/i.test(message)) {
+    return `${message} — Outside the 24-hour service window only approved template messages can start a new conversation.`;
+  }
+  if (/(#131026|#131049|message failed to send)/i.test(message)) {
+    return `${message} — Meta blocked this recipient; ask the customer to message you first, then reply within 24 hours.`;
+  }
+  return message;
+}
+
 /** Send a free-form text reply inside the 24-hour customer service window. */
 export async function sendWhatsAppText(opts: { accessToken: string; phoneNumberId: string; to: string; text: string }): Promise<{ ok: boolean; providerMessageId?: string; error?: string }> {
   try {
@@ -118,7 +165,7 @@ export async function sendWhatsAppText(opts: { accessToken: string; phoneNumberI
     const data = await res.json().catch(() => null);
     if (res.ok && data?.messages?.[0]?.id) return { ok: true, providerMessageId: String(data.messages[0].id) };
     const err = (data?.error ?? {}) as { message?: string };
-    return { ok: false, error: String(err.message ?? `Meta returned HTTP ${res.status}`) };
+    return { ok: false, error: explainMetaError(String(err.message ?? `Meta returned HTTP ${res.status}`)) };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "network error" };
   }
@@ -134,17 +181,19 @@ export async function sendOutbound(opts: {
   channel?: string;
   meta?: Record<string, unknown>;
 }) {
-  const channel = opts.channel ?? "whatsapp";
-
-  // Resolve the conversation for channel + provider addressing
+  // Resolve the conversation first — the conversation owns the channel. Test
+  // chats (channel "test") and anything without a real customer address stay in
+  // the sandbox: they must never attempt a real provider delivery.
   const conversation = await db.conversation.findUnique({ where: { id: opts.conversationId } });
+  const channel = opts.channel ?? conversation?.channel ?? "whatsapp";
 
   let provider = "simulated";
   let providerMessageId: string | null = `sim.${randomUUID()}`;
   let state = "sent";
   const deliveryMeta: Record<string, unknown> = { delivery: "sent" };
 
-  if ((channel === "telegram" || channel === "whatsapp") && conversation && !conversation.simulated) {
+  const dialable = channel === "telegram" || normalizePhone(conversation?.customerPhone ?? "").length >= 8;
+  if ((channel === "telegram" || channel === "whatsapp") && conversation && !conversation.simulated && dialable) {
     const shop = await db.shop.findUnique({ where: { id: opts.shopId } });
     // vault: stored credentials are encrypted at rest — decrypt for delivery, never log them
     const telegramToken = await decryptSecret(shop?.telegramBotToken ?? null);

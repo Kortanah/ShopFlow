@@ -205,19 +205,3 @@ export async function sendTelegramMessage(opts: {
 export function telegramWebhookUrl() {
   return "/api/public/telegram/webhook";
 }
-
-/** Simulator: fabricate a Telegram-style update without a real bot. */
-export function simulateTelegramUpdate(opts: { from: string; name: string; text: string }) {
-  const chatId = 900_000_000 + Math.floor(Math.random() * 99_999_999);
-  const messageId = Math.floor(100_000 + Math.random() * 899_999);
-  return {
-    update_id: Math.floor(100_000_000 + Math.random() * 899_999_999),
-    message: {
-      message_id: messageId,
-      from: { id: chatId, is_bot: false, first_name: opts.name, username: opts.from.replace(/[^a-z0-9_]/gi, "") || `guest${chatId % 1000}` },
-      chat: { id: chatId, type: "private", first_name: opts.name },
-      date: Math.floor(Date.now() / 1000),
-      text: opts.text,
-    },
-  };
-}

@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
 import { sendWhatsAppText } from "@/lib/whatsapp";
+import { ensureWhatsAppLifecycle } from "@/lib/whatsapp-lifecycle";
 import { telegramConnectionCheck, sendTelegramMessage } from "@/lib/telegram";
 import { publicOrigin } from "@/lib/origin";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
@@ -43,6 +44,9 @@ export async function GET(req: Request) {
         ? "Number saved, but the connection is not finished — your agent can't receive or answer customers yet. Complete the connection below."
         : "Not connected — press Connect and follow the guided Meta Cloud API setup.";
 
+  const tokenExpires = shop.waTokenExpiresAt ? new Date(shop.waTokenExpiresAt) : null;
+  const tokenDaysLeft = tokenExpires ? Math.max(0, Math.ceil((tokenExpires.getTime() - Date.now()) / 86_400_000)) : null;
+
   return Response.json({
     whatsapp: {
       status: shop.whatsappStatus,
@@ -52,6 +56,11 @@ export async function GET(req: Request) {
       webhookUrl: origin ? `${origin}/api/public/whatsapp/webhook` : null,
       webhookReady: Boolean(origin),
       verifyToken,
+      appId: shop.waAppId,
+      tokenExpiresAt: shop.waTokenExpiresAt,
+      tokenDaysLeft,
+      subscribedAt: shop.waSubscribedAt,
+      lifecycleNote: shop.waLifecycleNote,
       credentials: {
         tokenSet: Boolean(shop.waAccessToken),
         phoneIdSet: Boolean(shop.waPhoneNumberId),
@@ -125,6 +134,17 @@ export async function POST(req: Request) {
     if (!chatId) return jsonError("Choose a chat that has already messaged your bot (or send your bot any message first, then re-run the check).");
     const sent = await sendTelegramMessage({ botToken: token, chatId, text: String(body.text ?? "Hi! This is a real delivery test from your ShopFlow agent.") });
     return Response.json(sent, { status: sent.ok ? 200 : 502 });
+  }
+
+  // ── Connection health check & self-repair: extend short-lived tokens, ──────
+  // subscribe the app to the WABA, report every step honestly.
+  if (body?.action === "wa_lifecycle") {
+    const report = await ensureWhatsAppLifecycle(ctx.shop.id).catch((err) => ({
+      ok: false as const,
+      longLived: false,
+      steps: [{ key: "error", ok: false, message: err instanceof Error ? err.message : "The check could not run." }],
+    }));
+    return Response.json(report, { status: report.ok ? 200 : 502 });
   }
 
   return jsonError("Unknown action.");

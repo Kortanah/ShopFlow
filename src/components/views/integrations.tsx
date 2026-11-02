@@ -33,6 +33,11 @@ type IntegrationData = {
     webhookUrl: string | null;
     webhookReady: boolean;
     verifyToken: string;
+    appId: string | null;
+    tokenExpiresAt: string | null;
+    tokenDaysLeft: number | null;
+    subscribedAt: string | null;
+    lifecycleNote: string | null;
     credentials: { tokenSet: boolean; phoneIdSet: boolean; appSecretSet: boolean; verifyTokenSet: boolean };
     note: string;
   };
@@ -153,6 +158,7 @@ function WhatsAppWizard({
   const [appSecret, setAppSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [lifecycleSteps, setLifecycleSteps] = useState<{ key: string; ok: boolean; message: string }[]>([]);
 
   async function verify() {
     setError("");
@@ -161,13 +167,14 @@ function WhatsAppWizard({
     if (!appSecret.trim()) return setError("The App Secret is required — Meta signs every webhook with it. Find it in Meta App Settings → Basic.");
     setBusy(true);
     try {
-      await api.patch("/api/shop", {
+      const res = await api.patch<{ lifecycle?: { ok: boolean; steps: { key: string; ok: boolean; message: string }[] } | null }>("/api/shop", {
         action: "connect_whatsapp_real",
         accessToken: accessToken.trim(),
         phoneNumberId: phoneNumberId.trim(),
         wabaId: wabaId.trim() || undefined,
         appSecret: appSecret.trim() || undefined,
       });
+      setLifecycleSteps(res.lifecycle?.steps ?? []);
       await onConnected();
       setStep("webhook");
       toast.success("WhatsApp connected — Meta verified your credentials");
@@ -186,6 +193,7 @@ function WhatsAppWizard({
     setPhoneNumberId("");
     setWabaId("");
     setAppSecret("");
+    setLifecycleSteps([]);
   }
 
   return (
@@ -290,6 +298,13 @@ function WhatsAppWizard({
               </DialogDescription>
             </DialogHeader>
             <div className="mt-4 space-y-2.5">
+              {lifecycleSteps.length > 0 && (
+                <div className="space-y-1.5">
+                  {lifecycleSteps.map((s) => (
+                    <StatusLine key={s.key} state={s.ok ? "ok" : "error"}>{s.message}</StatusLine>
+                  ))}
+                </div>
+              )}
               {[
                 { label: "Callback URL", value: webhookUrl },
                 { label: "Verify token", value: verifyToken },
@@ -342,10 +357,17 @@ export function IntegrationsView() {
   const [waError, setWaError] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [fbReady, setFbReady] = useState(false);
+  // completing an existing connection with the missing App Secret
+  const [waSecret, setWaSecret] = useState("");
+  const [waSecretBusy, setWaSecretBusy] = useState(false);
+  const [waSecretResult, setWaSecretResult] = useState<{ ok: boolean; message: string } | null>(null);
   // real WhatsApp test send
   const [waTestTo, setWaTestTo] = useState("");
   const [waTestBusy, setWaTestBusy] = useState(false);
   const [waTestResult, setWaTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // connection health check & self-repair
+  const [waFixBusy, setWaFixBusy] = useState(false);
+  const [waFixSteps, setWaFixSteps] = useState<{ key: string; ok: boolean; message: string }[] | null>(null);
   // real Telegram check + test send
   const [tgCheckBusy, setTgCheckBusy] = useState(false);
   const [tgCheckResult, setTgCheckResult] = useState<{
@@ -401,6 +423,45 @@ export function IntegrationsView() {
     const left = Math.max(0, Math.round((window.screen.width - w) / 2));
     const top = Math.max(0, Math.round((window.screen.height - h) / 2));
     window.open("/api/integrations/whatsapp/oauth/start", "sf-wa-oauth", `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+  }
+
+  /** Store the App Secret on an already-connected shop — unlocks webhook signature checks. */
+  async function saveAppSecret() {
+    setWaSecretResult(null);
+    if (!waSecret.trim()) {
+      setWaSecretResult({ ok: false, message: "Paste the App Secret from Meta App Settings → Basic first." });
+      return;
+    }
+    setWaSecretBusy(true);
+    try {
+      await api.patch("/api/shop", { action: "add_whatsapp_app_secret", appSecret: waSecret.trim() });
+      setWaSecret("");
+      await load();
+      setWaSecretResult({ ok: true, message: "App Secret saved — incoming WhatsApp messages are now authenticated, and the agent answers them." });
+    } catch (e) {
+      setWaSecretResult({ ok: false, message: e instanceof ApiError ? e.message : "Could not save the App Secret — try again." });
+    } finally {
+      setWaSecretBusy(false);
+    }
+  }
+
+  /** Check & repair the Meta connection: extend short-lived tokens, subscribe webhooks. */
+  async function runLifecycleCheck() {
+    setWaFixBusy(true);
+    setWaFixSteps(null);
+    try {
+      const res = await api.post<{ ok: boolean; steps: { key: string; ok: boolean; message: string }[] }>("/api/integrations", {
+        action: "wa_lifecycle",
+      });
+      setWaFixSteps(res.steps);
+      await load();
+    } catch (e) {
+      const body = e instanceof ApiError ? (e.body as { steps?: { key: string; ok: boolean; message: string }[] } | undefined) : undefined;
+      setWaFixSteps(body?.steps ?? [{ key: "error", ok: false, message: e instanceof ApiError ? e.message : "The check could not run — try again." }]);
+      await load();
+    } finally {
+      setWaFixBusy(false);
+    }
   }
 
   /** REAL WhatsApp delivery test — sends an actual message through the shop's Meta credentials. */
@@ -600,15 +661,80 @@ export function IntegrationsView() {
               <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Connection health</p>
               <HealthRow ok={data.whatsapp.credentials.tokenSet} label="Access token" hint="Meta Business Settings → System users" />
               <HealthRow ok={data.whatsapp.credentials.phoneIdSet} label="Phone number ID" hint="Meta app → WhatsApp → API Setup" />
+              <HealthRow
+                ok={data.whatsapp.credentials.tokenSet && (data.whatsapp.tokenDaysLeft === null || data.whatsapp.tokenDaysLeft > 7)}
+                label={
+                  data.whatsapp.tokenDaysLeft === null
+                    ? "Token lifetime — long-lived"
+                    : data.whatsapp.tokenDaysLeft > 0
+                      ? `Token lifetime — expires in ${data.whatsapp.tokenDaysLeft} day${data.whatsapp.tokenDaysLeft === 1 ? "" : "s"}`
+                      : "Token lifetime — EXPIRED"
+                }
+                hint="short-lived tokens are extended automatically when the App Secret is stored"
+              />
+              <HealthRow ok={Boolean(data.whatsapp.subscribedAt)} label="Webhook subscription active" hint="set up automatically — press Check & repair if missing" />
               <HealthRow ok={data.whatsapp.credentials.appSecretSet} label="App secret (webhook signature)" hint="Meta app → Settings → Basic" />
               <HealthRow ok={data.whatsapp.credentials.verifyTokenSet} label="Webhook verify token" />
               <HealthRow ok={data.whatsapp.webhookReady} label="Public HTTPS webhook reachable" hint="open this page on its public domain once" />
             </div>
           )}
 
+          {(data.whatsapp.status !== "disconnected") && data.whatsapp.lifecycleNote && (
+            <StatusLine state={data.whatsapp.lifecycleNote.startsWith("Connection verified") ? "ok" : "error"}>{data.whatsapp.lifecycleNote}</StatusLine>
+          )}
+
+          {(data.whatsapp.status !== "disconnected") && data.whatsapp.credentials.tokenSet && (
+            <div className="space-y-2">
+              <Button variant="outline" className="gap-2 bg-card" onClick={runLifecycleCheck} disabled={waFixBusy}>
+                {waFixBusy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                Check &amp; repair connection
+              </Button>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Talks to the real Meta API: validates your token, exchanges a short-lived one for a long-lived token, and (re)subscribes your app to
+                the WhatsApp Business Account so incoming messages reach the agent.
+              </p>
+              {waFixSteps && (
+                <div className="space-y-1.5">
+                  {waFixSteps.map((s) => (
+                    <StatusLine key={s.key} state={s.ok ? "ok" : "error"}>{s.message}</StatusLine>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {data.whatsapp.status !== "disconnected" && data.whatsapp.credentials.tokenSet && !data.whatsapp.credentials.appSecretSet && (
+            <div className="space-y-2 rounded-2xl border-2 border-destructive/40 bg-destructive/5 p-3.5">
+              <p className="text-sm font-bold text-destructive">One thing is missing: the App Secret</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Meta signs every incoming message with your App Secret. Without it, customer messages can't be authenticated — so the agent stays
+                silent. Paste it from <strong>Meta App Settings → Basic → App secret</strong> (no need to touch the token).
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  value={waSecret}
+                  onChange={(e) => setWaSecret(e.target.value)}
+                  type="password"
+                  autoComplete="off"
+                  placeholder="32-character App secret"
+                  className="min-w-0 flex-1 font-mono"
+                />
+                <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={waSecretBusy} onClick={saveAppSecret}>
+                  {waSecretBusy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />} Save & secure
+                </Button>
+              </div>
+              {waSecretResult && <StatusLine state={waSecretResult.ok ? "ok" : "error"}>{waSecretResult.message}</StatusLine>}
+            </div>
+          )}
+
           {data.whatsapp.webhookUrl && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Receiver webhook — paste into Meta app → WhatsApp → Configuration</label>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold">One-time setup in Meta — App Dashboard → WhatsApp → Configuration</label>
+              <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-muted-foreground">
+                <li>Paste the <strong className="text-foreground">Callback URL</strong> and <strong className="text-foreground">Verify token</strong> below, then press Verify and save.</li>
+                <li>Under <strong className="text-foreground">Webhook fields</strong>, subscribe to <span className="font-mono text-[11px]">messages</span>.</li>
+                <li>Send your number a WhatsApp message — it appears in the inbox below and the agent replies.</li>
+              </ol>
               <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2.5">
                 <span className="min-w-0 flex-1 truncate font-mono text-xs">{data.whatsapp.webhookUrl}</span>
                 <Button variant="ghost" size="icon" className="size-7" onClick={() => copy(data.whatsapp.webhookUrl!, "Callback URL")} aria-label="Copy callback URL">

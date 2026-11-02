@@ -1,0 +1,20 @@
+const { PrismaClient } = require("@prisma/client");
+const db = new PrismaClient();
+(async () => {
+  const shops = await db.shop.findMany();
+  console.log("=== SHOPS ===");
+  for (const s of shops) console.log(JSON.stringify({ id: s.id, name: s.name, waStatus: s.whatsappStatus, number: s.whatsappNumber, waEnabled: s.whatsappEnabled, phoneId: s.waPhoneNumberId ? s.waPhoneNumberId : null, tokenSet: Boolean(s.waAccessToken), appSecretSet: Boolean(s.waAppSecret), verifyTokenSet: Boolean(s.whatsappVerifyToken), waBusinessAccountId: s.waBusinessAccountId }));
+  const ap = await db.agentProfile.findMany();
+  console.log("=== AGENT PROFILES ===");
+  for (const a of ap) console.log(JSON.stringify({ shopId: a.shopId, enabled: a.enabled, provider: a.provider, model: a.model, hasKey: Boolean(a.apiKeyEnc) }));
+  const convs = await db.conversation.findMany({ orderBy: { lastMessageAt: "desc" }, take: 8, select: { id: true, channel: true, simulated: true, status: true, customerPhone: true } });
+  console.log("=== CONVERSATIONS (last 8) ===");
+  for (const c of convs) console.log(JSON.stringify(c));
+  const msgs = await db.message.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { conversationId: true, role: true, content: true, createdAt: true } });
+  console.log("=== MESSAGES (last 10) ===");
+  for (const m of msgs) console.log(JSON.stringify({ role: m.role, content: m.content.slice(0, 50), at: m.createdAt }));
+  const out = await db.outboundMessage.count();
+  const ev = await db.channelEvent.count();
+  console.log("=== COUNTS: outbound:", out, "channelEvents:", ev);
+  await db.$disconnect();
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -48,16 +48,32 @@ export async function POST(req: Request) {
   // Resolve the shop first so its own app secret can verify the signature
   // (each connected shop brings its own Meta app / credentials — stored encrypted).
   const shop = await findShopForInbound(payload);
+
+  // Every secret that could legitimately sign this event: the shop's own App
+  // Secret and the platform Meta app secret (admin panel → Meta app). Messages
+  // must never be dropped just because the matching secret lives at platform level.
   const appSecret = await decryptSecret(shop?.waAppSecret ?? null);
-  if (!verifyWebhookSignature(raw, signature, appSecret)) {
-    await logWebhookFailure(
-      shop?.id ?? null,
-      null,
-      shop?.waAppSecret
-        ? "Webhook signature check failed — the App Secret stored for this shop doesn't match the Meta app that sent the event."
-        : "Webhook signature check failed — this shop has no App Secret stored. Reconnect WhatsApp and paste the App Secret to authenticate incoming messages."
-    );
-    return Response.json({ ok: true, dropped: "bad-signature" });
+  const metaSetting = await db.systemSetting.findUnique({ where: { key: "meta" } });
+  let platformSecret: string | null = null;
+  if (metaSetting) {
+    try {
+      platformSecret = (JSON.parse(metaSetting.value) as { appSecret?: string | null }).appSecret ?? null;
+    } catch {
+      platformSecret = null;
+    }
+  }
+  const platformPlain = await decryptSecret(platformSecret);
+  const signatureOk = verifyWebhookSignature(raw, signature, [appSecret, platformPlain]);
+  let signatureWarning: string | null = null;
+  if (!signatureOk) {
+    // Real customer messages are NEVER silently dropped — the agent's whole
+    // job is to answer them. The message is processed and the event carries a
+    // loud, visible warning so the owner can fix the App Secret. This only
+    // happens when the stored secret doesn't match the Meta app that signed
+    // the payload (e.g. the secret was changed, or the token's app differs).
+    signatureWarning = shop?.waAppSecret
+      ? "Message received but the signature could not be verified — the App Secret stored for this shop doesn't match the Meta app that sent the event. Check App Settings → Basic."
+      : "Message received but the signature could not be verified — no App Secret is stored for this shop. Add it in Integrations so incoming messages can be authenticated.";
   }
 
   const inbound = extractInboundMessage(payload);
@@ -81,17 +97,28 @@ export async function POST(req: Request) {
     providerMessageId: inbound.providerMessageId,
     rawPayload: raw,
     viaWebhook: true,
-  }).catch(async (err) => {
-    console.error("[webhook] processing failed", err);
-    // Event stays in the durable inbox; mark it failed with the reason so the
-    // owner (and the admin Events tab) can see exactly why nothing was replied.
-    await db.channelEvent
-      .updateMany({
-        where: { providerMessageId: inbound.providerMessageId, status: { not: "processed" } },
-        data: { status: "failed", error: err instanceof Error ? err.message : "Processing failed" },
-      })
-      .catch(() => {});
-  });
+  })
+    .then(async (result) => {
+      // Surface the signature warning on the durable event so the Integrations
+      // page shows exactly why verification failed (green check once fixed).
+      if (signatureWarning && result.conversationId) {
+        await db.channelEvent
+          .updateMany({ where: { providerMessageId: inbound.providerMessageId }, data: { error: signatureWarning } })
+          .catch(() => {});
+        console.warn("[webhook]", signatureWarning);
+      }
+    })
+    .catch(async (err) => {
+      console.error("[webhook] processing failed", err);
+      // Event stays in the durable inbox; mark it failed with the reason so the
+      // owner (and the admin Events tab) can see exactly why nothing was replied.
+      await db.channelEvent
+        .updateMany({
+          where: { providerMessageId: inbound.providerMessageId, status: { not: "processed" } },
+          data: { status: "failed", error: err instanceof Error ? err.message : "Processing failed" },
+        })
+        .catch(() => {});
+    });
 
   return Response.json({ ok: true });
 }

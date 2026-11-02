@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
 import { verifyTelegramToken, setTelegramWebhook, deleteTelegramWebhook } from "@/lib/telegram";
 import { verifyWhatsAppCredentials } from "@/lib/whatsapp";
+import { ensureWhatsAppLifecycle } from "@/lib/whatsapp-lifecycle";
 import { isKnownCountry, isKnownCurrency } from "@/lib/locale";
 import { publicOrigin } from "@/lib/origin";
 import { encryptSecret, decryptSecret, reEncryptSecret } from "@/lib/crypto";
@@ -79,6 +80,35 @@ export async function PATCH(req: Request) {
     data.whatsappVerifyToken = current?.whatsappVerifyToken
       ? await reEncryptSecret(current.whatsappVerifyToken) // legacy plaintext gets upgraded on touch
       : await encryptSecret(`sf-${randomUUID().replace(/-/g, "")}`);
+    // Save first, then self-heal: extend a short-lived token + subscribe the
+    // app to the WABA so webhooks actually fire. The report drives the green
+    // check / red cross feedback in the connection dialog.
+    await db.shop.update({ where: { id: ctx.shop.id }, data });
+    const lifecycle = await ensureWhatsAppLifecycle(ctx.shop.id).catch(() => null);
+    const saved = await db.shop.findUnique({ where: { id: ctx.shop.id }, include: { products: { orderBy: { sortOrder: "asc" } } } });
+    if (!saved) return jsonError("Shop vanished while saving — try again.", 500);
+    const { telegramBotToken: _tt, telegramWebhookSecret: _ts, waAccessToken: _at2, waAppSecret: _as2, whatsappVerifyToken: _vt2, ...safe } = saved;
+    return Response.json({
+      shop: { ...safe, telegramTokenSet: Boolean(_tt), whatsappTokenSet: Boolean(_at2), waAppSecretSet: Boolean(_as2), verifyTokenSet: Boolean(_vt2) },
+      lifecycle,
+    });
+  }
+
+  if (body.action === "add_whatsapp_app_secret") {
+    // For shops already connected (token + phone id verified) that are missing
+    // the App Secret — without it Meta's signed webhooks are dropped and the
+    // agent can never hear the customer. No need to re-enter the token.
+    const current = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { whatsappStatus: true, waAccessToken: true } });
+    if (!current?.waAccessToken) return jsonError("Connect WhatsApp first — the App Secret completes an existing connection.", 409);
+    const appSecret = String(body.appSecret ?? "").trim();
+    if (!appSecret) return jsonError("Paste the App Secret from Meta App Settings → Basic.");
+    if (!/^[0-9a-f]{16,64}$/i.test(appSecret)) {
+      return jsonError("That doesn't look like a Meta App Secret — it's a 32-character hex string under App Settings → Basic.");
+    }
+    data.waAppSecret = await encryptSecret(appSecret);
+    await db.shop.update({ where: { id: ctx.shop.id }, data });
+    const lifecycle = await ensureWhatsAppLifecycle(ctx.shop.id).catch(() => null);
+    return Response.json({ ok: true, lifecycle });
   }
 
   if (body.action === "disconnect_whatsapp") {
@@ -86,6 +116,10 @@ export async function PATCH(req: Request) {
     data.waAccessToken = null;
     data.waPhoneNumberId = null;
     data.waAppSecret = null;
+    data.waAppId = null;
+    data.waTokenExpiresAt = null;
+    data.waSubscribedAt = null;
+    data.waLifecycleNote = null;
   }
 
   if (body.action === "connect_telegram") {

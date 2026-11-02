@@ -66,6 +66,10 @@ model Shop {
   waAccessToken   String?  // Meta Cloud API — system-user access token, server-side only
   waAppSecret     String?  // Meta Cloud API — app secret for webhook signature checks
   whatsappVerifyToken String? // per-shop webhook verification token (Meta callback URL check)
+  waAppId         String?  // Meta app that issued the token & receives the webhooks
+  waTokenExpiresAt DateTime? // when the stored Cloud API token expires (null = long-lived)
+  waSubscribedAt   DateTime? // when the app was last subscribed to the WABA's webhooks
+  waLifecycleNote  String?  // human-readable result of the last connection auto-check
   telegramBotUsername String?
   telegramBotToken    String? // BotFather token, server-side only
   telegramWebhookSecret String? @default("") // X-Telegram-Bot-Api-Secret-Token check

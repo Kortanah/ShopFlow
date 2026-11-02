@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   });
   if (!test) {
     test = await db.conversation.create({
-      data: { shopId: ctx.shop.id, customerName: "Test chat", customerPhone: "test-local", channel: "test" },
+      data: { shopId: ctx.shop.id, customerName: "Test chat", customerPhone: "test-local", channel: "test", simulated: true },
     });
   }
   if (test.status !== "agent") {
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
     conversationId: test.id,
     role: "agent",
     body: run.reply,
+    channel: "test", // sandbox — never a real provider delivery
     meta: { trace: run.trace, handoff: run.handoff },
   });
 
