@@ -8,6 +8,66 @@ import { db } from "@/lib/db";
  * Without a real token the same pipeline runs through the built-in simulator.
  */
 
+// ── Real connection (Bot API) ───────────────────────────────────────────────
+
+export type TelegramBotInfo = { id: number; username: string; firstName: string };
+
+/** Validate a BotFather token by calling the real Telegram getMe endpoint. */
+export async function verifyTelegramToken(token: string): Promise<{ ok: true; bot: TelegramBotInfo } | { ok: false; error: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: controller.signal });
+    clearTimeout(timer);
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok && data.result?.username) {
+      return {
+        ok: true,
+        bot: { id: Number(data.result.id), username: String(data.result.username), firstName: String(data.result.first_name ?? "Bot") },
+      };
+    }
+    const description = String(data?.description ?? (res.status === 401 ? "Unauthorized (401) — double-check the token from @BotFather" : `HTTP ${res.status}`));
+    return { ok: false, error: description };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? `Could not reach Telegram (${err.message})` : "Could not reach Telegram" };
+  }
+}
+
+/**
+ * Point the bot's update webhook at this deployment (with our secret token).
+ * Only called with a public HTTPS origin — Telegram rejects other URLs.
+ */
+export async function setTelegramWebhook(token: string, url: string, secret: string): Promise<{ ok: boolean; note: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url, secret_token: secret, allowed_updates: ["message", "edited_message"] }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) return { ok: true, note: "Webhook registered with Telegram — real customer messages will arrive automatically." };
+    return { ok: false, note: String(data?.description ?? `Telegram refused the webhook (HTTP ${res.status})`) };
+  } catch (err) {
+    return { ok: false, note: err instanceof Error ? err.message : "network error" };
+  }
+}
+
+/** Best-effort webhook removal when a bot is disconnected. */
+export async function deleteTelegramWebhook(token: string): Promise<void> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    await fetch(`https://api.telegram.org/bot${token}/deleteWebhook`, { method: "POST", signal: controller.signal });
+    clearTimeout(timer);
+  } catch {
+    // best effort — disconnect proceeds regardless
+  }
+}
+
 // ── Webhook secret → shop resolution ────────────────────────────────────────
 
 function safeEqual(a: string, b: string) {

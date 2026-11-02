@@ -60,10 +60,17 @@ model Shop {
   logoUrl         String?  // uploaded logo, used across the mini shop + PWA icon
   whatsappNumber  String?
   whatsappStatus  String   @default("disconnected") // disconnected | pending | connected
+  whatsappEnabled Boolean  @default(true) // show the WhatsApp button on the mini shop
+  waPhoneNumberId String?  // Meta Cloud API — phone number id (real connection)
+  waBusinessAccountId String? // Meta Cloud API — WhatsApp business account id
+  waAccessToken   String?  // Meta Cloud API — system-user access token, server-side only
+  waAppSecret     String?  // Meta Cloud API — app secret for webhook signature checks
+  whatsappVerifyToken String? // per-shop webhook verification token (Meta callback URL check)
   telegramBotUsername String?
   telegramBotToken    String? // BotFather token, server-side only
   telegramWebhookSecret String? @default("") // X-Telegram-Bot-Api-Secret-Token check
   telegramStatus  String   @default("disconnected") // disconnected | connected
+  telegramEnabled Boolean  @default(true) // show the Telegram button on the mini shop
   currency        String   @default("USD")
   accent          String   @default("marigold") // theme accent key
   published       Boolean  @default(false)
@@ -140,6 +147,7 @@ model Conversation {
   customerPhone String
   channel       String   @default("whatsapp") // whatsapp | telegram | test
   status        String   @default("agent")    // agent | needs_owner | owner
+  simulated     Boolean  @default(false)      // sandbox/test conversation — real API delivery is skipped
   handoffReason String?
   unreadForOwner Int     @default(0)
   lastMessageAt DateTime @default(now())

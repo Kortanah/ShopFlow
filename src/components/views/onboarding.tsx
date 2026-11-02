@@ -53,6 +53,7 @@ export function OnboardingView() {
   const [waNumber, setWaNumber] = useState("");
   const [tgToken, setTgToken] = useState("");
   const [tgUsername, setTgUsername] = useState("");
+  const [channelError, setChannelError] = useState("");
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -152,19 +153,34 @@ export function OnboardingView() {
 
   async function saveStep3(e: React.FormEvent) {
     e.preventDefault();
+    setChannelError("");
+    const number = waNumber.trim();
+    const token = tgToken.trim();
+    const username = tgUsername.trim();
+    // client-side validation — the API re-checks everything (incl. the real Telegram handshake)
+    if (number && (number.replace(/[^0-9]/g, "").length < 8 || number.replace(/[^0-9]/g, "").length > 15)) {
+      setChannelError("The WhatsApp number should be in international format, e.g. +1 555 014 2266 — or leave it empty for now.");
+      return;
+    }
+    if ((token || username) && (!token || !username)) {
+      setChannelError("Telegram needs both the bot username and its token — fill in both, or leave both empty.");
+      return;
+    }
     setBusy(true);
     try {
       await api.post("/api/onboarding", {
         step: 3,
-        whatsappNumber: waNumber,
-        telegramBotToken: tgToken.trim() || undefined,
-        telegramBotUsername: tgUsername.trim() || undefined,
+        whatsappNumber: number,
+        telegramBotToken: token || undefined,
+        telegramBotUsername: username || undefined,
       });
       await refresh();
       setDone(true);
       toast.success("Your shop is live! 🎉");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Could not save");
+      const msg = err instanceof ApiError ? err.message : "Could not save";
+      setChannelError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -177,8 +193,10 @@ export function OnboardingView() {
           <BotMascot size={150} mood="wave" className="mx-auto" />
           <h1 className="mt-4 font-heading text-3xl font-bold">{name || "Your shop"} is open! 🎉</h1>
           <p className="mt-2 text-muted-foreground">
-            Your mini shop is live at <span className="font-bold text-foreground">{slugifySubdomain(subdomain)}.shopflow.app</span> and the agent is on
-            duty on WhatsApp{tgToken ? " and Telegram" : ""}.
+            Your mini shop is live at <span className="font-bold text-foreground">{slugifySubdomain(subdomain)}.shopflow.app</span>
+            {waNumber.trim() || tgToken.trim()
+              ? ` — the agent is on duty on ${[waNumber.trim() ? "WhatsApp" : "", tgToken.trim() ? "Telegram" : ""].filter(Boolean).join(" and ")}.`
+              : " — connect WhatsApp or Telegram under Integrations whenever you're ready, the agent is standing by."}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Button size="lg" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/app")}>
@@ -403,17 +421,18 @@ export function OnboardingView() {
               <div>
                 <h1 className="font-heading text-2xl font-bold">Connect your channels</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  WhatsApp now, Telegram optional — you can connect or change channels any time under Integrations.
+                  Both are optional — connect one, both, or skip and do it later under Integrations.
                 </p>
               </div>
             </div>
             <div className="mt-6 space-y-1.5">
-              <Label htmlFor="ob-wa">WhatsApp Business number *</Label>
-              <Input id="ob-wa" value={waNumber} onChange={(e) => setWaNumber(e.target.value)} placeholder="+1 555 0142" required minLength={6} />
+              <Label htmlFor="ob-wa">
+                WhatsApp Business number <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Input id="ob-wa" value={waNumber} onChange={(e) => setWaNumber(e.target.value)} placeholder="+1 555 014 2266" inputMode="tel" />
               <p className="mt-2 rounded-xl bg-secondary px-4 py-3 text-xs leading-relaxed text-secondary-foreground">
-                Production note: connecting a real number uses the Meta WhatsApp Business API — Meta approval can take a
-                while, and first messages to new customers need approved templates (up to 48h). The webhook receiver,
-                durable inbox and agent pipeline are already wired for it.
+                Customers get an "Order on WhatsApp" button on your mini shop. For a fully automated Meta Cloud API connection
+                (real messages in and out), use the guided setup under Integrations after sign-up.
               </p>
             </div>
             <div className="mt-5 space-y-1.5 rounded-2xl border bg-background p-4">
@@ -421,13 +440,19 @@ export function OnboardingView() {
                 <Send className="size-3.5" /> Telegram bot <span className="text-xs font-normal text-muted-foreground">(optional)</span>
               </Label>
               <div className="grid gap-2 sm:grid-cols-2">
-                <Input id="ob-tg" value={tgUsername} onChange={(e) => setTgUsername(e.target.value)} placeholder="Bot username, e.g. MarigoldHelpBot" />
+                <Input id="ob-tg" value={tgUsername} onChange={(e) => setTgUsername(e.target.value)} placeholder="Bot username, e.g. MarigoldHelpBot" autoComplete="off" />
                 <Input value={tgToken} onChange={(e) => setTgToken(e.target.value)} placeholder="Token from @BotFather" autoComplete="off" />
               </div>
               <p className="text-xs text-muted-foreground">
-                Message <span className="font-bold">@BotFather</span> on Telegram → /newbot → paste the token here. Your agent then answers in that chat too.
+                Message <span className="font-bold">@BotFather</span> on Telegram → /newbot → paste the username + token here. The token is verified with
+                Telegram in real time, and your agent answers in that chat for real.
               </p>
             </div>
+            {channelError && (
+              <p role="alert" className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
+                {channelError}
+              </p>
+            )}
             <div className="mt-6 flex gap-3">
               <Button type="button" variant="outline" onClick={() => setStep(2)} className="bg-card">
                 Back
@@ -435,7 +460,7 @@ export function OnboardingView() {
               <Button type="submit" className="flex-1 bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={busy}>
                 {busy ? <Loader2 className="size-4 animate-spin" /> : (
                   <>
-                    <Check className="size-4" /> Connect & open shop
+                    <Check className="size-4" /> Open my shop
                   </>
                 )}
               </Button>

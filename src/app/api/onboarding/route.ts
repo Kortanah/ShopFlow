@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import type { Shop } from "@prisma/client";
 import { getShopForUser, requireUser, jsonError } from "@/lib/auth";
 import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
+import { verifyTelegramToken } from "@/lib/telegram";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -68,6 +69,8 @@ export async function POST(req: Request) {
           ...shopData,
           slug: slug!,
           onboardingStep: 1,
+          whatsappEnabled: false, // channels turn on when they're actually connected (step 3 / Integrations)
+          telegramEnabled: false,
           members: { create: { userId: ctx.id, role: "owner" } },
           agentProfile: {
             create: {
@@ -121,25 +124,37 @@ export async function POST(req: Request) {
     shop = await db.shop.update({ where: { id: shop.id }, data: { onboardingStep: Math.max(shop.onboardingStep, 2) } });
   }
 
-  // Step 3 — connect channels (WhatsApp now; Telegram optional)
+  // Step 3 — connect channels (both optional; Telegram token is verified against the real API)
   if (body.step === 3) {
     if (!shop) return jsonError("Complete step 1 first.");
     const number = String(body.whatsappNumber ?? "").trim();
-    if (number.length < 6) return jsonError("Enter the WhatsApp Business number to connect.");
+    const waData: Record<string, unknown> = {};
+    if (number) {
+      const digits = number.replace(/[^0-9]/g, "");
+      if (digits.length < 8 || digits.length > 15) {
+        return jsonError("The WhatsApp number should be in international format, e.g. +1 555 014 2266 (8–15 digits) — or leave it empty for now.");
+      }
+      waData.whatsappNumber = number;
+      waData.whatsappStatus = "connected";
+      waData.whatsappEnabled = true;
+    }
+    const tgToken = body.telegramBotToken ? String(body.telegramBotToken).trim() : "";
+    const tgUsername = body.telegramBotUsername ? String(body.telegramBotUsername).trim().replace(/^@/, "") : "";
     const tgData: Record<string, unknown> = {};
-    if (body.telegramBotToken && body.telegramBotUsername) {
-      const token = String(body.telegramBotToken).trim();
-      const username = String(body.telegramBotUsername).trim().replace(/^@/, "");
-      if (!token.includes(":")) return jsonError("The Telegram bot token should look like 123456789:AAH… (from @BotFather).");
-      if (!/^[a-zA-Z0-9_]{4,32}$/.test(username)) return jsonError("Enter the bot username without @.");
-      tgData.telegramBotToken = token;
-      tgData.telegramBotUsername = username;
+    if (tgToken || tgUsername) {
+      if (!tgToken || !tgUsername) return jsonError("Telegram needs both the bot username and its token — fill in both, or leave both empty.");
+      if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(tgToken)) return jsonError("The Telegram bot token should look like 123456789:AAH… (from @BotFather).");
+      const v = await verifyTelegramToken(tgToken);
+      if (!v.ok) return jsonError(`Telegram rejected this token — ${v.error}`);
+      tgData.telegramBotToken = tgToken;
+      tgData.telegramBotUsername = v.bot.username; // authoritative — straight from Telegram
       tgData.telegramWebhookSecret = `sf-${randomUUID().replace(/-/g, "")}`;
       tgData.telegramStatus = "connected";
+      tgData.telegramEnabled = true;
     }
     shop = await db.shop.update({
       where: { id: shop.id },
-      data: { whatsappNumber: number, whatsappStatus: "connected", onboardingStep: 3, onboardingDone: true, ...tgData },
+      data: { onboardingStep: 3, onboardingDone: true, ...waData, ...tgData },
     });
   }
 

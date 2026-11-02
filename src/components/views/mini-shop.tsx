@@ -19,7 +19,9 @@ type PublicShop = {
   hours: string | null;
   logoUrl: string | null;
   whatsappNumber: string | null;
+  whatsappEnabled: boolean;
   telegramBotUsername: string | null;
+  telegramEnabled: boolean;
   accent: string;
 };
 type PublicProduct = {
@@ -231,21 +233,24 @@ export function MiniShopView({ slug }: { slug: string }) {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-32 pt-5">
         {shop.about && <p className="mb-5 rounded-2xl border-2 bg-card p-4 text-sm leading-relaxed text-muted-foreground shadow-chunky">{shop.about}</p>}
 
-        {/* Order channels CTA */}
-        <div className="mb-6 grid gap-2.5">
-          {shop.whatsappNumber ? (
-            <a href={waOrderLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
-              <MessageCircle className="size-5" /> Order on WhatsApp
-            </a>
-          ) : (
-            <p className="rounded-2xl border-2 border-dashed px-5 py-4 text-center text-sm text-muted-foreground">This shop hasn't connected WhatsApp yet.</p>
-          )}
-          {shop.telegramBotUsername && (
-            <a href={telegramLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl border-2 bg-card px-5 py-3.5 font-heading text-sm font-bold shadow-chunky transition-transform hover:-translate-y-0.5">
-              <Send className="size-4 text-sky-600" /> Chat on Telegram
-            </a>
-          )}
-        </div>
+        {/* Order channels CTA — each channel shows only when the owner enabled it */}
+        {(shop.whatsappEnabled || shop.telegramEnabled) && (
+          <div className="mb-6 grid gap-2.5">
+            {shop.whatsappEnabled &&
+              (shop.whatsappNumber ? (
+                <a href={waOrderLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
+                  <MessageCircle className="size-5" /> Order on WhatsApp
+                </a>
+              ) : (
+                <p className="rounded-2xl border-2 border-dashed px-5 py-4 text-center text-sm text-muted-foreground">This shop hasn't connected WhatsApp yet.</p>
+              ))}
+            {shop.telegramEnabled && shop.telegramBotUsername && (
+              <a href={telegramLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl border-2 bg-card px-5 py-3.5 font-heading text-sm font-bold shadow-chunky transition-transform hover:-translate-y-0.5">
+                <Send className="size-4 text-sky-600" /> Chat on Telegram
+              </a>
+            )}
+          </div>
+        )}
 
         {/* PWA install — "download this shop" as an app */}
         <button
@@ -345,14 +350,32 @@ export function MiniShopView({ slug }: { slug: string }) {
             <Button variant="outline" className="gap-2 bg-card" onClick={() => setCartOpen(true)}>
               <ShoppingBag className="size-4" /> {cartCount} item{cartCount === 1 ? "" : "s"}
             </Button>
-            <a
-              href={waOrderLink()}
-              target="_blank"
-              rel="noreferrer"
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
-            >
-              <MessageCircle className="size-4" /> Order on WhatsApp · {money(cartTotal)}
-            </a>
+            {shop.whatsappNumber ? (
+              <a
+                href={waOrderLink()}
+                target="_blank"
+                rel="noreferrer"
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
+              >
+                <MessageCircle className="size-4" /> Order on WhatsApp · {money(cartTotal)}
+              </a>
+            ) : shop.telegramBotUsername ? (
+              <a
+                href={telegramLink()}
+                target="_blank"
+                rel="noreferrer"
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
+              >
+                <Send className="size-4" /> Order on Telegram · {money(cartTotal)}
+              </a>
+            ) : (
+              <Button
+                className="flex-1 gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90"
+                onClick={() => setCartOpen(true)}
+              >
+                Review order · {money(cartTotal)}
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -420,7 +443,7 @@ export function MiniShopView({ slug }: { slug: string }) {
       </Sheet>
 
       {/* Chat preview */}
-      <ChatPreview open={chatOpen} onClose={() => setChatOpen(false)} slug={slug} shopName={shop.name} accent={accent} waHref={waOrderLink()} logoUrl={shop.logoUrl} />
+      <ChatPreview open={chatOpen} onClose={() => setChatOpen(false)} slug={slug} shopName={shop.name} accent={accent} waHref={shop.whatsappNumber ? waOrderLink() : null} logoUrl={shop.logoUrl} />
 
       {/* Install instructions (shown when the browser can't prompt natively) */}
       <Sheet open={installHint} onOpenChange={setInstallHint}>
@@ -456,7 +479,7 @@ function omit(obj: Record<string, number>, key: string) {
   return rest;
 }
 
-function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string; logoUrl: string | null }) {
+function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string | null; logoUrl: string | null }) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -556,9 +579,11 @@ function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }:
               <Send className="size-4.5" />
             </button>
           </div>
-          <a href={waHref} target="_blank" rel="noreferrer" className="block text-center text-[11px] font-semibold text-canopy underline-offset-2 hover:underline">
-            Prefer the real thing? Continue in WhatsApp →
-          </a>
+          {waHref && (
+            <a href={waHref} target="_blank" rel="noreferrer" className="block text-center text-[11px] font-semibold text-canopy underline-offset-2 hover:underline">
+              Prefer the real thing? Continue in WhatsApp →
+            </a>
+          )}
         </div>
       </SheetContent>
     </Sheet>

@@ -1,15 +1,25 @@
+import { randomUUID } from "crypto";
 import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
 import { simulateInbound, simulateTelegramInbound } from "@/lib/whatsapp";
-import { telegramWebhookUrl } from "@/lib/telegram";
+import { publicOrigin } from "@/lib/origin";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   const ctx = await requireShopContext();
   if (!ctx) return jsonError("Sign in first.", 401);
   const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, include: { sheets: { include: { _count: { select: { rows: true } } } } } });
+  if (!shop) return jsonError("Shop not found.", 404);
+
+  // the owner-facing verify token for Meta's webhook handshake (generated once)
+  const verifyToken = shop.whatsappVerifyToken || `sf-${randomUUID().replace(/-/g, "")}`;
+  if (!shop.whatsappVerifyToken) {
+    await db.shop.update({ where: { id: shop.id }, data: { whatsappVerifyToken: verifyToken } }).catch(() => {});
+  }
+
+  const origin = publicOrigin(req);
   const events = await db.channelEvent.findMany({
     where: { shopId: ctx.shop.id },
     orderBy: { receivedAt: "desc" },
@@ -22,23 +32,30 @@ export async function GET() {
   });
   return Response.json({
     whatsapp: {
-      status: shop?.whatsappStatus ?? "disconnected",
-      number: shop?.whatsappNumber ?? null,
-      webhookUrl: "/api/public/whatsapp/webhook",
-      note:
-        shop?.whatsappStatus === "connected"
-          ? "Sandbox connection: inbound/outbound run through the built-in simulator with the same durable pipeline a Meta connection would use."
-          : "Connect a WhatsApp Business number in onboarding or with the action below.",
+      status: shop.whatsappStatus,
+      number: shop.whatsappNumber,
+      enabled: shop.whatsappEnabled,
+      real: Boolean(shop.waAccessToken && shop.waPhoneNumberId),
+      webhookUrl: origin ? `${origin}/api/public/whatsapp/webhook` : "/api/public/whatsapp/webhook",
+      webhookReady: Boolean(origin),
+      verifyToken,
+      note: shop.waAccessToken
+        ? "Connected through the Meta WhatsApp Cloud API — real customer messages arrive via Meta's webhook and replies are delivered by Meta."
+        : shop.whatsappStatus === "connected"
+          ? "Sandbox connection: inbound/outbound run through the built-in simulator. Use Connect to guide you through the real Meta Cloud API setup."
+          : "Not connected yet — press Connect and follow the guided setup for the Meta WhatsApp Cloud API.",
     },
     telegram: {
-      status: shop?.telegramStatus ?? "disconnected",
-      botUsername: shop?.telegramBotUsername ?? null,
-      tokenSet: Boolean(shop?.telegramBotToken),
-      webhookUrl: telegramWebhookUrl(),
+      status: shop.telegramStatus,
+      botUsername: shop.telegramBotUsername,
+      tokenSet: Boolean(shop.telegramBotToken),
+      enabled: shop.telegramEnabled,
+      webhookUrl: origin ? `${origin}/api/public/telegram/webhook` : "/api/public/telegram/webhook",
+      webhookReady: Boolean(origin),
       note:
-        shop?.telegramStatus === "connected"
-          ? "Bot connected. Without a live BotFather token the sandbox simulator delivers inbound/outbound; with a real token, replies go straight to the customer's chat."
-          : "Create a bot with @BotFather, paste its token below and customers can reach your agent on Telegram.",
+        shop.telegramStatus === "connected"
+          ? `Bot connected and verified with Telegram (@${shop.telegramBotUsername}). Real customer chats are answered in-place; the sandbox test below runs the same pipeline.`
+          : "Create a bot with @BotFather, paste its token below and your agent answers customers on Telegram for real.",
     },
     sheets: (shop?.sheets ?? []).map((s) => ({
       id: s.id,

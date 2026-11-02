@@ -9,15 +9,18 @@ import {
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
 
-/** Meta webhook verification handshake. */
+/** Meta webhook verification handshake — accepts the env token or any shop's per-shop token. */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const mode = url.searchParams.get("hub.mode");
   const token = url.searchParams.get("hub.verify_token");
   const challenge = url.searchParams.get("hub.challenge");
-  const expected = process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify";
-  if (mode === "subscribe" && token === expected && challenge) {
-    return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
+  if (mode === "subscribe" && token && challenge) {
+    const shopTokens = await db.shop.findMany({ where: { whatsappVerifyToken: { not: null } }, select: { whatsappVerifyToken: true } });
+    const allowed = new Set([process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify", ...shopTokens.map((s) => s.whatsappVerifyToken as string)]);
+    if (allowed.has(token)) {
+      return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
+    }
   }
   return new Response("Forbidden", { status: 403 });
 }
@@ -29,9 +32,6 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const raw = await req.text();
   const signature = req.headers.get("x-hub-signature-256");
-  if (!verifyWebhookSignature(raw, signature)) {
-    return new Response("Invalid signature", { status: 401 });
-  }
 
   let payload: unknown;
   try {
@@ -40,13 +40,19 @@ export async function POST(req: Request) {
     return new Response("Bad payload", { status: 400 });
   }
 
+  // Resolve the shop first so its own app secret can verify the signature
+  // (each connected shop brings its own Meta app / credentials).
+  const shop = await findShopForInbound(payload);
+  if (!verifyWebhookSignature(raw, signature, shop?.waAppSecret ?? null)) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
   const inbound = extractInboundMessage(payload);
   if (!inbound) {
     // status updates & read receipts are acknowledged but not chat messages
     return Response.json({ ok: true, ignored: true });
   }
 
-  const shop = await findShopForInbound(payload);
   if (!shop) {
     await db.channelEvent.create({
       data: {

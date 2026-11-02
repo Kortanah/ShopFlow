@@ -5,14 +5,16 @@ import { sendTelegramMessage } from "@/lib/telegram";
 
 // ── Signature verification (Meta X-Hub-Signature-256) ───────────────────────
 
-export function verifyWebhookSignature(rawBody: string, signatureHeader: string | null): boolean {
-  const secret = process.env.WHATSAPP_APP_SECRET || "shopflow-demo-secret";
+export function verifyWebhookSignature(rawBody: string, signatureHeader: string | null, extraSecret?: string | null): boolean {
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
+  const secrets = [process.env.WHATSAPP_APP_SECRET || "shopflow-demo-secret", extraSecret ?? null].filter(Boolean) as string[];
   const given = signatureHeader.slice("sha256=".length);
-  const a = Buffer.from(expected, "hex");
-  const b = Buffer.from(given, "hex");
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secrets.some((secret) => {
+    const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
+    const a = Buffer.from(expected, "hex");
+    const b = Buffer.from(given, "hex");
+    return a.length === b.length && timingSafeEqual(a, b);
+  });
 }
 
 export function extractInboundMessage(payload: any): { phone: string; name: string; text: string; providerMessageId: string } | null {
@@ -51,6 +53,75 @@ export async function findShopForInbound(payload: any) {
   return db.shop.findFirst({ where: { whatsappStatus: "connected" } });
 }
 
+// ── Meta Cloud API (real connection) ────────────────────────────────────────
+
+const GRAPH = "https://graph.facebook.com/v21.0";
+
+export type WhatsAppVerification =
+  | { ok: true; phoneNumberId: string; displayPhone: string; verifiedName: string; quality?: string }
+  | { ok: false; error: string };
+
+/** Verify Cloud API credentials against the real Graph API (reads the phone-number node). */
+export async function verifyWhatsAppCredentials(opts: { accessToken: string; phoneNumberId: string }): Promise<WhatsAppVerification> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(
+      `${GRAPH}/${encodeURIComponent(opts.phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(opts.accessToken)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.id) {
+      return {
+        ok: true,
+        phoneNumberId: String(data.id),
+        displayPhone: String(data.display_phone_number ?? ""),
+        verifiedName: String(data.verified_name ?? "WhatsApp number"),
+        quality: data.quality_rating ? String(data.quality_rating) : undefined,
+      };
+    }
+    const err = (data?.error ?? {}) as { message?: string; code?: number };
+    if (err.code === 190) {
+      return { ok: false, error: "Meta rejected the access token (error 190, expired or invalid). Generate a permanent System User token in Meta Business Settings → Users → System users." };
+    }
+    const msg = String(err.message ?? `Meta returned HTTP ${res.status}`);
+    if (/phone_number_id|invalid parameter/i.test(msg)) {
+      return { ok: false, error: "Meta doesn't recognize that Phone Number ID — copy it exactly from your Meta app → WhatsApp → API Setup." };
+    }
+    return { ok: false, error: msg };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? `Could not reach Meta (${err.message})` : "Could not reach Meta" };
+  }
+}
+
+/** Send a free-form text reply inside the 24-hour customer service window. */
+export async function sendWhatsAppText(opts: { accessToken: string; phoneNumberId: string; to: string; text: string }): Promise<{ ok: boolean; providerMessageId?: string; error?: string }> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${GRAPH}/${encodeURIComponent(opts.phoneNumberId)}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${opts.accessToken}` },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: opts.to.replace(/[^0-9]/g, ""),
+        type: "text",
+        text: { body: opts.text },
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.messages?.[0]?.id) return { ok: true, providerMessageId: String(data.messages[0].id) };
+    const err = (data?.error ?? {}) as { message?: string };
+    return { ok: false, error: String(err.message ?? `Meta returned HTTP ${res.status}`) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "network error" };
+  }
+}
+
 // ── Outbound (per-channel delivery + simulated provider states) ─────────
 
 export async function sendOutbound(opts: {
@@ -71,26 +142,46 @@ export async function sendOutbound(opts: {
   let state = "sent";
   const deliveryMeta: Record<string, unknown> = { delivery: "sent" };
 
-  if (channel === "telegram" && conversation) {
+  if ((channel === "telegram" || channel === "whatsapp") && conversation && !conversation.simulated) {
     const shop = await db.shop.findUnique({ where: { id: opts.shopId } });
-    const chatId = conversation.customerPhone.startsWith("tg:") ? conversation.customerPhone.replace("tg:@", "@").replace("tg:", "") : conversation.customerPhone;
-    const sent = await sendTelegramMessage({
-      botToken: shop?.telegramBotToken ?? null,
-      chatId,
-      text: opts.body,
-    });
-    if (sent.ok) {
-      provider = "telegram";
-      providerMessageId = sent.providerMessageId;
-    } else if (sent.provider === "telegram") {
-      // A real token is configured but delivery failed — keep the durable record honest.
-      provider = "telegram";
-      providerMessageId = null;
-      state = "failed";
-      deliveryMeta.delivery = "failed";
-      deliveryMeta.error = sent.error;
+    if (channel === "telegram") {
+      const chatId = conversation.customerPhone.startsWith("tg:") ? conversation.customerPhone.replace("tg:@", "@").replace("tg:", "") : conversation.customerPhone;
+      const sent = await sendTelegramMessage({
+        botToken: shop?.telegramBotToken ?? null,
+        chatId,
+        text: opts.body,
+      });
+      if (sent.ok) {
+        provider = "telegram";
+        providerMessageId = sent.providerMessageId;
+      } else if (sent.provider === "telegram") {
+        // A real token is configured but delivery failed — keep the durable record honest.
+        provider = "telegram";
+        providerMessageId = null;
+        state = "failed";
+        deliveryMeta.delivery = "failed";
+        deliveryMeta.error = sent.error;
+      }
+      // provider === "simulated" (no token) → sandbox delivery states below
+    } else if (shop?.waAccessToken && shop?.waPhoneNumberId) {
+      // Real Meta Cloud API delivery for webhook conversations (24h service window).
+      const sent = await sendWhatsAppText({
+        accessToken: shop.waAccessToken,
+        phoneNumberId: shop.waPhoneNumberId,
+        to: conversation.customerPhone,
+        text: opts.body,
+      });
+      if (sent.ok) {
+        provider = "whatsapp-cloud";
+        providerMessageId = sent.providerMessageId ?? null;
+      } else {
+        provider = "whatsapp-cloud";
+        providerMessageId = null;
+        state = "failed";
+        deliveryMeta.delivery = "failed";
+        deliveryMeta.error = sent.error;
+      }
     }
-    // provider === "simulated" (no token) → sandbox delivery states below
   }
 
   const message = await db.message.create({
@@ -189,6 +280,7 @@ export async function processInbound(opts: {
         customerPhone: opts.customerPhone,
         channel,
         status: "agent",
+        simulated: !opts.viaWebhook,
       },
     });
   }
