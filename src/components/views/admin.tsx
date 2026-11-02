@@ -17,8 +17,9 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X,
+  Activity, AppWindow, Bot, FlaskConical, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X,
 } from "lucide-react";
+import { ApiTester, ADMIN_API_GROUPS } from "@/components/views/api-tester";
 
 type Overview = {
   stats: { users: number; shops: number; conversations: number; orders: number; revenue: number; messages: number; events: number; outbound: number; needsOwner: number };
@@ -47,6 +48,7 @@ const ADMIN_TABS = [
   { key: "ai", label: "AI model", icon: Bot },
   { key: "meta", label: "Meta app", icon: AppWindow },
   { key: "events", label: "Events", icon: Activity },
+  { key: "apitests", label: "API tests", icon: FlaskConical },
 ];
 
 export function AdminView() {
@@ -190,6 +192,7 @@ export function AdminView() {
             <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
             <TabsContent value="meta"><MetaTab /></TabsContent>
             <TabsContent value="events"><EventsTab /></TabsContent>
+            <TabsContent value="apitests"><ApiTester groups={ADMIN_API_GROUPS} /></TabsContent>
           </Tabs>
         </main>
       </div>

@@ -24,7 +24,9 @@ import {
   Menu,
   ExternalLink,
   BookOpen,
+  FlaskConical,
 } from "lucide-react";
+import { ApiTester, USER_API_GROUPS } from "@/components/views/api-tester";
 import { DashboardView } from "@/components/views/dashboard";
 import { InboxView } from "@/components/views/inbox";
 import { OrdersView } from "@/components/views/orders";
@@ -50,6 +52,7 @@ const NAV = [
   { key: "shop", label: "Shop builder", icon: Store },
   { key: "integrations", label: "Integrations", icon: PlugZap },
   { key: "settings", label: "Settings", icon: Settings },
+  { key: "api", label: "API tests", icon: FlaskConical },
 ];
 
 export function AppShell({ route }: { route: string }) {
@@ -216,6 +219,8 @@ function PageView({ sub, dash, refreshDash }: { sub: string; dash: DashboardData
       return <IntegrationsView />;
     case "settings":
       return <SettingsView />;
+    case "api":
+      return <ApiTester groups={USER_API_GROUPS} />;
     default:
       return (
         <div className="rounded-2xl border bg-card p-10 text-center shadow-chunky">
