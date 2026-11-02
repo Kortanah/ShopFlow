@@ -5,34 +5,70 @@ import { FALLBACK_AI_SETTINGS } from "@/lib/agent";
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
 
-/** Platform settings — currently the AI model configuration. */
+function maskSecret(secret: string) {
+  return secret.length > 6 ? `••••${secret.slice(-4)}` : "••••";
+}
+
+/** Platform settings — AI model configuration + Meta app (WhatsApp Embedded Signup). */
 export async function GET() {
   const admin = await requireAdmin();
   if (!admin) return jsonError("Not found.", 404);
-  const row = await db.systemSetting.findUnique({ where: { key: "ai" } });
-  return Response.json({ ai: row ? JSON.parse(row.value) : FALLBACK_AI_SETTINGS });
+  const [aiRow, metaRow] = await Promise.all([
+    db.systemSetting.findUnique({ where: { key: "ai" } }),
+    db.systemSetting.findUnique({ where: { key: "meta" } }),
+  ]);
+  const meta = metaRow ? (JSON.parse(metaRow.value) as { appId?: string; appSecret?: string; configId?: string }) : {};
+  return Response.json({
+    ai: aiRow ? JSON.parse(aiRow.value) : FALLBACK_AI_SETTINGS,
+    meta: {
+      appId: meta.appId ?? "",
+      configId: meta.configId ?? "",
+      secretSet: Boolean(meta.appSecret || process.env.META_APP_SECRET),
+      secretMask: maskSecret(meta.appSecret || process.env.META_APP_SECRET || ""),
+      ready: Boolean((meta.appId || process.env.META_APP_ID) && (meta.appSecret || process.env.META_APP_SECRET) && (meta.configId || process.env.META_CONFIG_ID)),
+    },
+  });
 }
 
-/** Save AI settings: the default model + the models shop owners may choose from. */
+/** Save platform settings: AI models, and/or the Meta app credentials for Embedded Signup. */
 export async function PUT(req: Request) {
   const admin = await requireAdmin();
   if (!admin) return jsonError("Not found.", 404);
   const body = await req.json().catch(() => null);
+  if (!body) return jsonError("Invalid body.");
 
-  const defaultModel = String(body?.defaultModel ?? "").trim();
-  const allowedModels = Array.isArray(body?.allowedModels)
-    ? body.allowedModels.map((m: unknown) => String(m).trim()).filter(Boolean)
-    : [];
+  // ── AI model configuration ──
+  if (body.defaultModel !== undefined || body.allowedModels !== undefined) {
+    const defaultModel = String(body.defaultModel ?? "").trim();
+    const allowedModels = Array.isArray(body.allowedModels)
+      ? body.allowedModels.map((m: unknown) => String(m).trim()).filter(Boolean)
+      : [];
+    if (!defaultModel) return jsonError("Pick a default model.");
+    if (!allowedModels.includes(defaultModel)) return jsonError("The default model must be in the allowed list.");
+    if (allowedModels.length < 1) return jsonError("Keep at least one allowed model.");
+    const value = JSON.stringify({ defaultModel, allowedModels });
+    await db.systemSetting.upsert({ where: { key: "ai" }, create: { key: "ai", value }, update: { value } });
+  }
 
-  if (!defaultModel) return jsonError("Pick a default model.");
-  if (!allowedModels.includes(defaultModel)) return jsonError("The default model must be in the allowed list.");
-  if (allowedModels.length < 1) return jsonError("Keep at least one allowed model.");
+  // ── Meta app (Embedded Signup) ──
+  let metaSaved: unknown = null;
+  if (body.meta !== undefined) {
+    const appId = String(body.meta.appId ?? "").trim();
+    const configId = String(body.meta.configId ?? "").trim();
+    const appSecret = String(body.meta.appSecret ?? "").trim();
+    if (!/^\d{5,25}$/.test(appId)) return jsonError("The Meta App ID is the numeric id from App settings → Basic (e.g. 123456789012345).");
+    if (!/^\d{3,25}$/.test(configId)) return jsonError("The config ID is the numeric id of your Facebook Login for Business configuration.");
+    if (appSecret && appSecret.length < 16) return jsonError("That App secret looks too short — copy it fully from App settings → Basic.");
 
-  const value = JSON.stringify({ defaultModel, allowedModels });
-  await db.systemSetting.upsert({
-    where: { key: "ai" },
-    create: { key: "ai", value },
-    update: { value },
-  });
-  return Response.json({ ok: true, ai: { defaultModel, allowedModels } });
+    const current = await db.systemSetting.findUnique({ where: { key: "meta" } });
+    const prev = current ? (JSON.parse(current.value) as { appId?: string; appSecret?: string; configId?: string }) : {};
+    const envSecret = process.env.META_APP_SECRET?.trim() || "";
+    const secret = appSecret || prev.appSecret || envSecret;
+    if (!secret) return jsonError("Paste the App secret from App settings → Basic (it's stored server-side only).");
+    const value = JSON.stringify({ appId, appSecret: secret, configId });
+    await db.systemSetting.upsert({ where: { key: "meta" }, create: { key: "meta", value }, update: { value } });
+    metaSaved = { appId, configId, secretSet: true, secretMask: maskSecret(secret), ready: true };
+  }
+
+  return Response.json({ ok: true, ...(metaSaved ? { meta: metaSaved } : {}) });
 }

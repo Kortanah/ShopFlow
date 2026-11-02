@@ -37,9 +37,14 @@ export function CookieNotice() {
   const [raised, setRaised] = useState(false);
 
   useEffect(() => {
-    setMounted(!acknowledged());
-    const t = setTimeout(() => setRaised(true), 60); // slide-in after paint
-    return () => clearTimeout(t);
+    // Deferred (not synchronous) so we read browser storage after paint and the
+    // banner slides in nicely — SSR never touches document/localStorage.
+    const a = setTimeout(() => setMounted(!acknowledged()), 60);
+    const b = setTimeout(() => setRaised(true), 160);
+    return () => {
+      clearTimeout(a);
+      clearTimeout(b);
+    };
   }, []);
 
   if (!mounted) return null;

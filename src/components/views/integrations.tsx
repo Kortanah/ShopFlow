@@ -55,6 +55,14 @@ function TelegramIcon({ className = "size-4" }: { className?: string }) {
   return <Send className={className} />;
 }
 
+function FacebookIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.9h2.54V9.85c0-2.52 1.5-3.9 3.77-3.9 1.1 0 2.24.19 2.24.19v2.47h-1.26c-1.24 0-1.63.77-1.63 1.56v1.88h2.78l-.45 2.9h-2.33V22c4.78-.76 8.44-4.92 8.44-9.94Z" />
+    </svg>
+  );
+}
+
 function ErrorNote({ message }: { message: string }) {
   return (
     <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-[13px] font-medium leading-relaxed text-destructive">
@@ -297,6 +305,7 @@ export function IntegrationsView() {
   const [tgError, setTgError] = useState("");
   const [waError, setWaError] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [fbReady, setFbReady] = useState(false);
 
   async function load() {
     try {
@@ -308,7 +317,40 @@ export function IntegrationsView() {
   }
   useEffect(() => {
     load();
+    // Is the platform's Meta app configured? Then owners get the official dialog.
+    api
+      .get<{ available: boolean }>("/api/integrations/whatsapp/oauth/status")
+      .then((s) => setFbReady(Boolean(s.available)))
+      .catch(() => setFbReady(false));
   }, []);
+
+  // Result of the Embedded Signup popup (posted by the OAuth callback bridge page).
+  useEffect(() => {
+    function onMsg(e: MessageEvent) {
+      if (e.origin !== window.location.origin) return;
+      const d = e.data as { type?: string; ok?: boolean; message?: string } | null;
+      if (!d || d.type !== "sf-wa-oauth") return;
+      if (d.ok) {
+        toast.success("WhatsApp connected with Facebook 🎉");
+        setWaError("");
+        setWizardOpen(false);
+        void load();
+        void refresh();
+      } else {
+        setWaError(d.message || "Facebook couldn't finish the connection — try again or use the guided setup below.");
+      }
+    }
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+
+  function connectWithFacebook() {
+    const w = 560;
+    const h = 740;
+    const left = Math.max(0, Math.round((window.screen.width - w) / 2));
+    const top = Math.max(0, Math.round((window.screen.height - h) / 2));
+    window.open("/api/integrations/whatsapp/oauth/start", "sf-wa-oauth", `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
+  }
 
   async function sendTest(channel: "whatsapp" | "telegram") {
     setTesting(true);
@@ -453,6 +495,11 @@ export function IntegrationsView() {
                 {testing ? <Loader2 className="size-4 animate-spin" /> : <MessageSquarePlus className="size-4" />}
                 Run a test message
               </Button>
+              {!data.whatsapp.real && fbReady && (
+                <Button variant="outline" className="shrink whitespace-normal gap-2 bg-card" onClick={connectWithFacebook}>
+                  <FacebookIcon className="size-4" /> Reconnect with Facebook
+                </Button>
+              )}
               {!data.whatsapp.real && (
                 <Button variant="outline" className="shrink whitespace-normal bg-card" onClick={() => setWizardOpen(true)}>
                   <ShieldCheck className="size-4" /> Upgrade to the real Meta connection
@@ -460,13 +507,30 @@ export function IntegrationsView() {
               )}
             </div>
           ) : (
-            <div>
-              <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setWizardOpen(true)}>
-                <ShieldCheck className="size-4" /> Connect WhatsApp (guided setup)
-              </Button>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Walks you through the official Meta Cloud API: check prerequisites → verify your credentials with Meta → register the webhook.
-              </p>
+            <div className="space-y-3">
+              {fbReady && (
+                <div>
+                  <Button className="gap-2 bg-[#1877F2] text-white hover:bg-[#1877F2]/90" onClick={connectWithFacebook}>
+                    <FacebookIcon className="size-4.5" /> Connect with Facebook
+                  </Button>
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                    Opens Meta's official dialog — Facebook Login for Business with WhatsApp Embedded Signup. Log in, pick your
+                    WhatsApp Business Account and register your number; ShopFlow exchanges the credentials behind the scenes.
+                  </p>
+                </div>
+              )}
+              <div>
+                <Button
+                  variant={fbReady ? "outline" : "default"}
+                  className={fbReady ? "gap-2 bg-card" : "gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90"}
+                  onClick={() => setWizardOpen(true)}
+                >
+                  <ShieldCheck className="size-4" /> Connect WhatsApp (guided setup)
+                </Button>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Prefer to paste credentials yourself? Check prerequisites → verify your access token and Phone Number ID with Meta → register the webhook.
+                </p>
+              </div>
             </div>
           )}
 

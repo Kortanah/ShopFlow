@@ -101,6 +101,24 @@ export function ShopFlowApp() {
     }
   }, []);
 
+  // In production, register the offline service worker for the WHOLE app — not
+  // just mini shops — so the owner dashboard installs cleanly as a PWA on
+  // Android, iOS and Windows (Edge/Chrome "Install app"). When a fresh SW takes
+  // over a page loaded by an older one, reload once so markup and JS come from
+  // the same build (prevents stale-HTML hydration mismatches).
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    const sw = navigator.serviceWorker;
+    const hadController = Boolean(sw.controller);
+    let refreshing = false;
+    sw.addEventListener("controllerchange", () => {
+      if (!hadController || refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+    void sw.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
+  }, []);
+
   // A real subdomain host renders that shop directly (no hash route needed).
   const subdomainView = sub.checking ? (
     <div className="grid min-h-screen place-items-center bg-background"><div className="size-8 animate-pulse rounded-full bg-canopy/30" /></div>

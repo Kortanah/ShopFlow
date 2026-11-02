@@ -56,15 +56,28 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
 
   // ── Cart cache: per-shop cart survives a refresh / same-day revisit (localStorage) ──
   const cartKey = `sf-cart-${slug}`;
+  // Tracks which cart key has been (re)loaded, so the persist effect never
+  // writes the previous shop's cart — or an empty one — under a new key.
+  const loadedKey = useRef<string | null>(null);
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(cartKey);
-      setCart(raw ? (JSON.parse(raw) as Record<string, number>) : {});
-    } catch {
-      setCart({});
-    }
+    let alive = true;
+    const t = setTimeout(() => {
+      if (!alive) return;
+      try {
+        const raw = window.localStorage.getItem(cartKey);
+        setCart(raw ? (JSON.parse(raw) as Record<string, number>) : {});
+      } catch {
+        setCart({});
+      }
+      loadedKey.current = cartKey;
+    }, 0);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
   }, [cartKey]);
   useEffect(() => {
+    if (loadedKey.current !== cartKey) return;
     try {
       if (Object.keys(cart).length) window.localStorage.setItem(cartKey, JSON.stringify(cart));
       else window.localStorage.removeItem(cartKey);

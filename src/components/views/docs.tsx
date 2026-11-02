@@ -8,7 +8,7 @@ import { Wordmark, BotMascot } from "@/components/brand";
 import { ThemeToggle } from "@/components/views/app-shell";
 import { navigate } from "@/lib/router";
 import {
-  ArrowRight, BookOpen, Bot, CheckCircle2, ClipboardList, Globe, Handshake, Inbox,
+  ArrowRight, AppWindow, BookOpen, Bot, CheckCircle2, ClipboardList, Cookie, Globe, Handshake, Inbox,
   MessageCircle, PlugZap, Send, ShieldCheck, Smartphone, Store, Table2, TriangleAlert, Workflow,
 } from "lucide-react";
 
@@ -18,6 +18,7 @@ const SECTIONS: Section[] = [
   { id: "overview", label: "What is ShopFlow", icon: <BookOpen className="size-4" /> },
   { id: "quickstart", label: "Quick start (3 steps)", icon: <CheckCircle2 className="size-4" /> },
   { id: "channels", label: "Channels: WhatsApp & Telegram", icon: <MessageCircle className="size-4" /> },
+  { id: "meta-app", label: "Create an App with Meta", icon: <AppWindow className="size-4" /> },
   { id: "minishop", label: "Mini shop, subdomain & logo", icon: <Store className="size-4" /> },
   { id: "pwa", label: "Installable shop app (PWA)", icon: <Smartphone className="size-4" /> },
   { id: "agent", label: "The AI agent", icon: <Bot className="size-4" /> },
@@ -27,6 +28,7 @@ const SECTIONS: Section[] = [
   { id: "integrations", label: "Google Sheets & more", icon: <Table2 className="size-4" /> },
   { id: "roles", label: "Roles & administration", icon: <ShieldCheck className="size-4" /> },
   { id: "data", label: "Data, rules & security", icon: <ShieldCheck className="size-4" /> },
+  { id: "cookies", label: "Cookies & cache", icon: <Cookie className="size-4" /> },
   { id: "responsibilities", label: "Your checklist", icon: <CheckCircle2 className="size-4" /> },
   { id: "troubleshooting", label: "Troubleshooting & FAQ", icon: <TriangleAlert className="size-4" /> },
 ];
@@ -190,7 +192,43 @@ export function DocsView() {
             </Callout>
           </Section>
 
-          <Section id="minishop" title="4 · Mini shop, subdomain & logo" icon={<Store className="size-5" />}>
+          <Section id="meta-app" title="4 · Create an App with Meta" icon={<AppWindow className="size-5" />}>
+            <P>
+              Real WhatsApp connections run on Meta's WhatsApp Business Platform (Cloud API), and everything starts with an app
+              on Meta's developer platform. Creating one is free. Two roles are involved: the <strong>platform admin</strong> creates
+              the Meta app once — it carries the App ID, App secret and the Embedded Signup configuration — and every
+              <strong> shop owner</strong> then connects their number through the official Facebook dialog, without ever touching a
+              credential.
+            </P>
+            <H3>One-time: the platform admin creates the Meta app</H3>
+            <Steps
+              items={[
+                { title: "Register as a developer", body: `At developers.facebook.com — free and instant. Log into your developer account and open developers.facebook.com/apps/creation.` },
+                { title: "Enter app details", body: `Type your app's name and a contact email address, then click Next.` },
+                { title: "Choose your use cases", body: `Use cases define what the app may do and pull in the required permissions automatically. Pick the one matching WhatsApp business messaging (or Other if it isn't listed). Incompatible use cases are greyed out, and a use case cannot be removed after creation — you can only add compatible ones later.` },
+                { title: "Connect (or skip) a business portfolio", body: `A business portfolio bundles your Facebook Pages, WhatsApp numbers, ad accounts and catalogs. Attach a verified or unverified portfolio, create one on the spot, or choose "I don't want to connect a business portfolio yet" — one can be connected at any time during development.` },
+                { title: "Review requirements, then go to the dashboard", body: `App Review is only required once people without a role on your app use it — i.e. real customers in production. Otherwise review the overview screen and click "Go to dashboard".` },
+                { title: "Add products & switch on Embedded Signup", body: `Add the WhatsApp product plus Facebook Login for Business. WhatsApp → API Setup shows the Phone Number ID; App settings → Basic shows the App ID and App secret; Facebook Login for Business → Settings is where you create the configuration (the config ID) and allow your origin. Paste App ID, App secret and config ID into ShopFlow's admin panel — owners get the one-tap dialog automatically.` },
+              ]}
+            />
+            <H3>Every shop owner: connect with one tap</H3>
+            <P>
+              With the platform configured, Integrations → WhatsApp shows <strong>Connect with Facebook</strong>. ShopFlow opens
+              Meta's official OAuth dialog — Facebook Login for Business with WhatsApp Embedded Signup. The owner logs into
+              Facebook, picks or creates their WhatsApp Business Account and registers their number inside Meta's own wizard.
+              Meta then returns an authorization code to ShopFlow: the server exchanges it for a business access token, reads the
+              WABA and phone number IDs, subscribes the app to that account's webhooks and flips the shop to
+              <strong> connected</strong>.
+            </P>
+            <Callout tone="marigold" icon={<TriangleAlert className="size-4" />}>
+              No platform Meta app configured — or prefer to do it by hand? The guided credential connection still works: paste
+              an access token and Phone Number ID and ShopFlow verifies them against the Graph API in real time. And remember
+              the app limit: at most 15 apps per developer unless they are attached to a verified business portfolio (archived
+              apps count).
+            </Callout>
+          </Section>
+
+          <Section id="minishop" title="5 · Mini shop, subdomain & logo" icon={<Store className="size-5" />}>
             <H3>Your own web address — permanent</H3>
             <P>
               Every shop gets a <strong>subdomain</strong> — <code>yourname.shopflow.app</code> — chosen once during onboarding.
@@ -216,7 +254,7 @@ export function DocsView() {
             />
           </Section>
 
-          <Section id="pwa" title="5 · Installable shop app (PWA)" icon={<Smartphone className="size-5" />}>
+          <Section id="pwa" title="6 · Installable shop app (PWA)" icon={<Smartphone className="size-5" />}>
             <P>
               Each mini shop is a full <strong>Progressive Web App</strong>. Customers tap <em>Download [shop name] as an app</em>
               on the mini shop and confirm the browser's install prompt; the shop lands on their home screen with your logo, its
@@ -231,7 +269,7 @@ export function DocsView() {
             />
           </Section>
 
-          <Section id="agent" title="6 · The AI agent" icon={<Bot className="size-5" />}>
+          <Section id="agent" title="7 · The AI agent" icon={<Bot className="size-5" />}>
             <P>
               The agent is your AI shopkeeper. Its behavior comes from four things you control on the <strong>Agent brain</strong>{" "}
               page — plus the flow canvas (next section):
@@ -262,7 +300,7 @@ export function DocsView() {
             </Callout>
           </Section>
 
-          <Section id="flow" title="7 · Flow canvas & nodes" icon={<Workflow className="size-5" />}>
+          <Section id="flow" title="8 · Flow canvas & nodes" icon={<Workflow className="size-5" />}>
             <P>
               The Flow canvas is where you design the agent. Drag nodes onto the dotted canvas and connect the lines:{" "}
               <strong>knowledge nodes</strong> feed the agent's system prompt; <strong>action nodes</strong> become the tools it may
@@ -286,7 +324,7 @@ export function DocsView() {
             </P>
           </Section>
 
-          <Section id="inbox" title="8 · Inbox & take-over" icon={<Inbox className="size-5" />}>
+          <Section id="inbox" title="9 · Inbox & take-over" icon={<Inbox className="size-5" />}>
             <P>
               The inbox shows every conversation across channels with live status. A conversation is always in one of three
               states:
@@ -305,7 +343,7 @@ export function DocsView() {
             </P>
           </Section>
 
-          <Section id="orders" title="9 · Orders" icon={<ClipboardList className="size-5" />}>
+          <Section id="orders" title="10 · Orders" icon={<ClipboardList className="size-5" />}>
             <P>
               Orders arrive from two places: the agent creating them in chat (source WhatsApp/Telegram) and the mini shop cart
               (source Mini shop). The Order board is a <strong>table</strong> — search, filter by status, and click the{" "}
@@ -316,7 +354,7 @@ export function DocsView() {
               (and reversible back to New). Creating or confirming an order in chat decrements catalog stock automatically.</P>
           </Section>
 
-          <Section id="integrations" title="10 · Google Sheets & integrations" icon={<Table2 className="size-5" />}>
+          <Section id="integrations" title="11 · Google Sheets & integrations" icon={<Table2 className="size-5" />}>
             <P>
               The Integrations page is mission control for everything external: WhatsApp status + webhook URL, Telegram bot
               status, Google Sheets and the outbound delivery log.
@@ -334,7 +372,7 @@ export function DocsView() {
             </Callout>
           </Section>
 
-          <Section id="roles" title="11 · Roles & administration" icon={<ShieldCheck className="size-5" />}>
+          <Section id="roles" title="12 · Roles & administration" icon={<ShieldCheck className="size-5" />}>
             <Bullets
               items={[
                 "Shop owner — that's you: runs exactly one shop, its channels, its agent and its data. Nobody else sees your rows.",
@@ -349,7 +387,7 @@ export function DocsView() {
             </P>
           </Section>
 
-          <Section id="data" title="12 · Data, rules & security" icon={<ShieldCheck className="size-5" />}>
+          <Section id="data" title="13 · Data, rules & security" icon={<ShieldCheck className="size-5" />}>
             <Bullets
               items={[
                 "Postgres with row-level rules: every table carries policies so an owner's queries are scoped to their own shop; published shops and products are world-readable, everything else is private.",
@@ -361,7 +399,26 @@ export function DocsView() {
             />
           </Section>
 
-          <Section id="responsibilities" title="13 · Your checklist — what only you can do" icon={<CheckCircle2 className="size-5" />}>
+          <Section id="cookies" title="14 · Cookies & cache" icon={<Cookie className="size-5" />}>
+            <P>
+              ShopFlow tells you plainly what it stores in your browser and why. Nothing is sold, shared or used for ad
+              tracking — storage exists to keep you signed in and to make the app fast and forgiving on weak connections.
+            </P>
+            <Bullets
+              items={[
+                <><strong>Essential cookie — <code>sf_session</code></strong>: an httpOnly cookie (invisible to JavaScript, 30-day expiry) that keeps the shop owner signed in. It is revoked immediately on sign-out or suspension.</>,
+                <><strong>Preference cookie — <code>sf_notice_ack</code></strong>: set when you dismiss the cookies &amp; cache notice, so it doesn't reappear on every visit (180 days, with a localStorage mirror for private browsing).</>,
+                <><strong>Cart &amp; preference cache — localStorage</strong>: your mini-shop cart (<code>sf-cart-&lt;shop&gt;</code>) lives on the device, so a refresh or same-day revisit picks up exactly where you left off.</>,
+                <><strong>Offline cache — service worker</strong>: the shop shell and product data are cached (<code>shopflow-*</code> caches) so the mini shop opens fast and keeps working offline. HTML always refreshes network-first and sensitive API responses are never cached.</>,
+              ]}
+            />
+            <P>
+              Clearing site data in your browser (or signing out) removes all of it — the app simply recreates what it needs
+              on your next visit.
+            </P>
+          </Section>
+
+          <Section id="responsibilities" title="15 · Your checklist — what only you can do" icon={<CheckCircle2 className="size-5" />}>
             <Bullets
               items={[
                 "Provide the WhatsApp Business number and complete Meta's business verification (production only). Budget time for approval and template review.",
@@ -377,7 +434,7 @@ export function DocsView() {
             </Callout>
           </Section>
 
-          <Section id="troubleshooting" title="14 · Troubleshooting & FAQ" icon={<TriangleAlert className="size-5" />}>
+          <Section id="troubleshooting" title="16 · Troubleshooting & FAQ" icon={<TriangleAlert className="size-5" />}>
             <H3>The agent didn't reply</H3>
             <Bullets
               items={[

@@ -15,7 +15,7 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, Bot, Loader2, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, Users, X,
+  Activity, AppWindow, Bot, Loader2, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, Users, X,
 } from "lucide-react";
 
 type Overview = {
@@ -110,6 +110,7 @@ export function AdminView() {
             <TabsTrigger value="users">Users</TabsTrigger>
             <TabsTrigger value="shops">Shops</TabsTrigger>
             <TabsTrigger value="ai">AI model</TabsTrigger>
+            <TabsTrigger value="meta">Meta app</TabsTrigger>
             <TabsTrigger value="events">Events</TabsTrigger>
           </TabsList>
 
@@ -119,6 +120,7 @@ export function AdminView() {
           <TabsContent value="users"><UsersTab /></TabsContent>
           <TabsContent value="shops"><ShopsTab /></TabsContent>
           <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
+          <TabsContent value="meta"><MetaTab /></TabsContent>
           <TabsContent value="events"><EventsTab /></TabsContent>
         </Tabs>
       </main>
@@ -554,6 +556,90 @@ function AiTab({ ai, onSaved }: { ai: { defaultModel: string; allowedModels: str
 
       <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || models.length === 0}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : "Save AI configuration"}
+      </Button>
+    </div>
+  );
+}
+
+/** Admin config for the platform's Meta app — enables one-tap WhatsApp Embedded Signup for every shop. */
+function MetaTab() {
+  const [appId, setAppId] = useState("");
+  const [configId, setConfigId] = useState("");
+  const [appSecret, setAppSecret] = useState("");
+  const [status, setStatus] = useState<{ secretSet: boolean; secretMask: string; ready: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<{ meta: { appId: string; configId: string; secretSet: boolean; secretMask: string; ready: boolean } }>("/api/admin/settings")
+      .then((s) => {
+        setAppId(s.meta.appId ?? "");
+        setConfigId(s.meta.configId ?? "");
+        setStatus({ secretSet: s.meta.secretSet, secretMask: s.meta.secretMask, ready: s.meta.ready });
+      })
+      .catch(() => toast.error("Could not load the Meta app settings"));
+  }, []);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const res = await api.put<{ meta?: { secretMask: string } }>("/api/admin/settings", {
+        meta: { appId: appId.trim(), configId: configId.trim(), appSecret: appSecret.trim() },
+      });
+      toast.success("Meta app saved — shops now get the official “Connect with Facebook” dialog");
+      setStatus((s) => ({ secretSet: true, secretMask: res.meta?.secretMask ?? s?.secretMask ?? "", ready: true }));
+      setAppSecret("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="max-w-2xl space-y-5 rounded-3xl border-2 bg-card p-6 shadow-chunky">
+      <div>
+        <h3 className="flex items-center gap-2 font-heading text-lg font-bold">
+          <AppWindow className="size-5 text-canopy" /> Meta app — WhatsApp Embedded Signup
+        </h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Create the Meta app once (docs → “Create an App with Meta”) and every shop owner connects their WhatsApp number
+          through Meta's official Facebook dialog — no tokens to paste. Needs the WhatsApp product plus{" "}
+          <strong>Facebook Login for Business</strong> with a configuration (config ID) on your app.
+        </p>
+      </div>
+
+      {status && (
+        <Badge variant="outline" className={`rounded-full px-3 py-1 text-xs ${status.ready ? "border-transparent bg-canopy text-canopy-foreground" : "bg-marigold/20 text-marigold-foreground border-transparent"}`}>
+          {status.ready ? "Embedded Signup ready" : "Not configured — guided credential setup only"}
+        </Badge>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">App ID</p>
+          <Input value={appId} onChange={(e) => setAppId(e.target.value)} inputMode="numeric" placeholder="123456789012345" className="font-mono" />
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Config ID (Login for Business)</p>
+          <Input value={configId} onChange={(e) => setConfigId(e.target.value)} inputMode="numeric" placeholder="123456789012345" className="font-mono" />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">App secret</p>
+        <Input
+          value={appSecret}
+          onChange={(e) => setAppSecret(e.target.value)}
+          type="password"
+          autoComplete="off"
+          placeholder={status?.secretSet ? `saved (${status.secretMask}) — leave blank to keep` : "Paste from App settings → Basic"}
+          className="font-mono"
+        />
+        <p className="text-xs text-muted-foreground">Stored server-side only — used to exchange authorization codes and verify webhook signatures. Never sent to browsers.</p>
+      </div>
+
+      <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || !appId.trim() || !configId.trim()}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : "Save Meta app"}
       </Button>
     </div>
   );
