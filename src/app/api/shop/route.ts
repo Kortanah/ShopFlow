@@ -35,7 +35,6 @@ export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return jsonError("Invalid body.");
 
-  const waDigits = (v: string) => v.replace(/[^0-9]/g, "");
   const data: Record<string, unknown> = {};
   for (const key of ["name", "tagline", "about", "address", "hours", "accent", "currency", "country"] as const) {
     if (body[key] !== undefined) data[key] = String(body[key]);
@@ -56,32 +55,24 @@ export async function PATCH(req: Request) {
     else data.country = iso;
   }
 
-  if (body.action === "connect_whatsapp") {
-    // simple connect: number only (sandbox delivery) — used by onboarding & quick setup
-    const digits = waDigits(String(body.whatsappNumber ?? ""));
-    if (digits.length < 8 || digits.length > 15) {
-      return jsonError("Enter the number in international format, e.g. +1 555 014 2266 (8–15 digits).");
-    }
-    data.whatsappNumber = String(body.whatsappNumber).trim();
-    data.whatsappStatus = "connected";
-    data.whatsappEnabled = true;
-  }
-
   if (body.action === "connect_whatsapp_real") {
-    // guided connect: real Meta WhatsApp Cloud API credentials, verified against Graph
+    // The only connect path: real Meta WhatsApp Cloud API credentials, verified
+    // against the Graph API before anything is saved. A bare number alone can
+    // never answer customers — no more half-connected states.
     const accessToken = String(body.accessToken ?? "").trim();
     const phoneNumberId = String(body.phoneNumberId ?? "").trim();
     const wabaId = String(body.wabaId ?? "").trim();
     const appSecret = String(body.appSecret ?? "").trim();
     if (!accessToken) return jsonError("Paste your WhatsApp access token — Meta Business Settings → Users → System users → generate a permanent token.");
     if (!/^\d{3,25}$/.test(phoneNumberId)) return jsonError("Enter the Phone Number ID — the numeric ID shown under WhatsApp → API Setup in your Meta app.");
+    if (!appSecret) return jsonError("The App Secret is required — Meta signs every webhook with it; without it incoming messages can't be authenticated. Meta App Settings → Basic → App secret.");
     const v = await verifyWhatsAppCredentials({ accessToken, phoneNumberId });
     if (!v.ok) return jsonError(v.error);
     const current = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { whatsappVerifyToken: true } });
     data.waAccessToken = await encryptSecret(accessToken); // vault: encrypted at rest
     data.waPhoneNumberId = v.phoneNumberId;
     if (wabaId) data.waBusinessAccountId = wabaId;
-    if (appSecret) data.waAppSecret = await encryptSecret(appSecret);
+    data.waAppSecret = await encryptSecret(appSecret);
     if (v.displayPhone) data.whatsappNumber = v.displayPhone;
     data.whatsappStatus = "connected";
     data.whatsappEnabled = true;

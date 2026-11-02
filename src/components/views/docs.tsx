@@ -191,9 +191,9 @@ export function DocsView() {
               ]}
             />
             <Callout tone="marigold" icon={<Send className="size-4" />}>
-              Sandbox note: without a live token, Telegram traffic runs through the same built-in simulator as WhatsApp — the
-              agent, hand-offs and order creation all behave exactly as they would in production. With a real token, replies go
-              straight to the customer's chat.
+              Telegram connects for real: ShopFlow verifies your token with Telegram's API, registers a webhook and the agent
+              replies straight into the customer's chat. Run the <em>Real connection check</em> on the Integrations page to see
+              exactly what Telegram reports — bot validity, webhook state and any delivery error.
             </Callout>
           </Section>
 
@@ -343,8 +343,8 @@ export function DocsView() {
             />
             <P>
               You can take over any chat at any time with one switch — not just hand-offs. Unread counts, the hand-off reason and
-              per-message delivery ticks keep you oriented. Use <em>Simulate a customer</em> to watch the pipeline work without
-              touching a real phone.
+              per-message delivery ticks keep you oriented. Every real customer message lands in the inbox the moment it arrives;
+              the Integrations page offers a <em>real delivery test</em> that sends an actual message to your own phone.
             </P>
           </Section>
 
@@ -366,9 +366,8 @@ export function DocsView() {
             </P>
             <P>
               Google Sheets acts as live memory for the agent: flow nodes read rows into context (stock lists, price lists) and
-              append rows when tools fire (order logs). In this sandbox the connector runs against a simulated workbook with the
-              same server-side-only access pattern; in production it's the Google Sheets API behind the identical interface, and
-              you'll be asked to approve the connection when the first sheet node runs.
+              append rows when tools fire (order logs). The connector runs server-side only — the shop's tokens never touch the
+              browser.
             </P>
             <Callout tone="marigold" icon={<TriangleAlert className="size-4" />}>
               Webhook endpoints are signature-verified (WhatsApp: X-Hub-Signature-256 with your app secret; Telegram: per-shop

@@ -214,7 +214,7 @@ export function LandingView() {
               <Button size="lg" className="mt-7 gap-2 bg-marigold text-marigold-foreground shadow-chunky hover:bg-marigold/90" onClick={() => navigate(home)}>
                 {user ? "Open ShopFlow" : "Start free with ShopFlow"} <ArrowRight className="size-4" />
               </Button>
-              <p className="mt-4 text-xs text-canopy-foreground/70">Sandbox demo · WhatsApp traffic runs through a built-in simulator with the same durable pipeline.</p>
+              <p className="mt-4 text-xs text-canopy-foreground/70">Live demo shop — real agent, real pipeline, real data.</p>
             </div>
           </div>
         </section>

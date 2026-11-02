@@ -34,7 +34,6 @@ type PublicProduct = {
   category: string | null;
   inStock: boolean;
 };
-type ChatMsg = { id: string | number; role: string; content: string };
 
 const ACCENT: Record<string, string> = { marigold: "#f1a33c", canopy: "#0d5c3f", terracotta: "#a4603a" };
 
@@ -50,7 +49,6 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   const [category, setCategory] = useState("All");
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
   const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [installHint, setInstallHint] = useState(false);
 
@@ -196,9 +194,12 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
     const number = (data?.shop.whatsappNumber ?? "").replace(/[^0-9]/g, "");
     const text =
       customText ??
-      `Hi ${data?.shop.name ?? ""}! I'd like to order:\n${cartItems
-        .map((i) => `• ${i.qty}× ${i.product.name} — ${money(i.product.price * i.qty, data?.shop.currency ?? "USD")}`)
-        .join("\n")}\nTotal: ${money(cartTotal, data?.shop.currency ?? "USD")}`;
+      (cartItems.length
+        ? `Hi ${data?.shop.name ?? ""}! I'd like to order:\n${cartItems
+            .map((i) => `• ${i.qty}× ${i.product.name} — ${money(i.product.price * i.qty, data?.shop.currency ?? "USD")}`)
+            .join("\n")}\nTotal: ${money(cartTotal, data?.shop.currency ?? "USD")}`
+        : // Real greeting only — never fabricate an empty "$0" order.
+          `Hi ${data?.shop.name ?? ""}! I have a question about your shop.`);
     return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
   }
 
@@ -372,10 +373,12 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
         </div>
         {products.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No products in this category yet.</p>}
 
-        {/* Chat preview entry */}
+        {/* Chat entry — goes straight to the real WhatsApp / Telegram chat */}
         {(shop.whatsappNumber || shop.telegramBotUsername) && (
-          <button
-            onClick={() => setChatOpen(true)}
+          <a
+            href={shop.whatsappNumber ? waOrderLink() : telegramLink()}
+            target="_blank"
+            rel="noreferrer"
             className="mt-8 flex w-full items-center gap-3 rounded-3xl border-2 bg-card p-4 text-left shadow-chunky transition-colors hover:bg-accent/40"
           >
             <span className="grid size-11 place-items-center rounded-2xl bg-canopy text-canopy-foreground">
@@ -383,10 +386,12 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
             </span>
             <span className="flex-1">
               <span className="block text-sm font-bold">Not ready to order?</span>
-              <span className="block text-xs text-muted-foreground">Try the shop's AI assistant right here — it answers like it does on WhatsApp & Telegram.</span>
+              <span className="block text-xs text-muted-foreground">
+                {shop.whatsappNumber ? "Chat with the shop's AI assistant on WhatsApp — it answers with live stock and prices." : "Chat with the shop's AI assistant on Telegram."}
+              </span>
             </span>
             <Send className="size-4 text-muted-foreground" />
-          </button>
+          </a>
         )}
       </main>
 
@@ -486,21 +491,10 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
                 <Send className="size-4 text-sky-600" /> Send order on Telegram
               </a>
             )}
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setCartOpen(false);
-                setChatOpen(true);
-              }}
-            >
-              Or send it in the chat preview
-            </Button>
           </div>
         </SheetContent>
       </Sheet>
 
-      {/* Chat preview */}
-      <ChatPreview open={chatOpen} onClose={() => setChatOpen(false)} slug={slug} shopName={shop.name} accent={accent} waHref={shop.whatsappNumber ? waOrderLink() : null} logoUrl={shop.logoUrl} />
 
       {/* Install instructions (shown when the browser can't prompt natively) */}
       <Sheet open={installHint} onOpenChange={setInstallHint}>
@@ -560,115 +554,4 @@ function installPlatform(): "ios" | "android" | "windows" {
   if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
   if (/Windows/i.test(ua)) return "windows";
   return "android";
-}
-
-function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string | null; logoUrl: string | null }) {
-  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [guestName] = useState(() => `Guest ${Math.floor(100 + Math.random() * 900)}`);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [msgs]);
-
-  async function send() {
-    const body = text.trim();
-    if (!body || busy) return;
-    setBusy(true);
-    setText("");
-    try {
-      const res = await api.post<{ messages?: ChatMsg[]; agentReply?: string | null }>("/api/public/simulate", {
-        slug,
-        name: guestName,
-        from: `+1 555 ${guestName.slice(-3)}0`,
-        text: body,
-      });
-      if (res.messages?.length) {
-        setMsgs(
-          res.messages
-            .filter((m) => m.role === "customer" || m.role === "agent" || m.role === "owner")
-            .map((m, i) => ({ id: `${m.id}-${i}`, role: m.role, content: m.content }))
-        );
-      } else if (res.agentReply) {
-        setMsgs((m) => [...m, { id: Date.now(), role: "agent", content: res.agentReply! }]);
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Chat is unavailable right now");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" hideClose className="mx-auto flex h-[88vh] flex-col rounded-t-3xl p-0 sm:bottom-4 sm:right-auto sm:left-1/2 sm:top-16 sm:h-[82vh] sm:w-[420px] sm:-translate-x-1/2 sm:rounded-3xl">
-        <SheetHeader className="flex-row items-center gap-3 space-y-0 border-b p-4" style={{ background: accent }}>
-          {logoUrl ? (
-             
-            <img src={logoUrl} alt="" className="size-10 rounded-full border-2 border-white/60 object-cover" />
-          ) : (
-            <span className="grid size-10 place-items-center rounded-full bg-white/25 font-heading text-sm font-bold text-white">{shopName.slice(0, 1)}</span>
-          )}
-          <div className="flex-1">
-            <SheetTitle className="font-heading text-base text-white">{shopName}</SheetTitle>
-            <p className="text-[11px] text-white/85">AI shopkeeper · replies instantly</p>
-          </div>
-          <button onClick={onClose} className="rounded-full p-1.5 text-white/85 hover:text-white" aria-label="Close chat">
-            <X className="size-5" />
-          </button>
-        </SheetHeader>
-
-        <div ref={scrollRef} className="bg-dots thin-scroll flex-1 space-y-3 overflow-y-auto bg-background p-4">
-          <div className="mx-auto w-fit rounded-full bg-muted px-3 py-1 text-[10px] text-muted-foreground">Chat preview — this is a sandbox demo of the real agent</div>
-          {msgs.length === 0 && (
-            <div className="flex justify-start">
-              <div className="max-w-[85%] rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm shadow-chunky">
-                Hi! 👋 Ask me anything about our products, or tell me what you'd like to order.
-              </div>
-            </div>
-          )}
-          {msgs.map((m) => (
-            <div key={m.id} className={`flex ${m.role === "customer" ? "justify-end" : "justify-start"}`}>
-              <div
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-chunky ${
-                  m.role === "customer" ? "rounded-br-md text-white" : "rounded-bl-md border bg-card"
-                }`}
-                style={m.role === "customer" ? { background: accent } : undefined}
-              >
-                {m.role === "owner" && <p className="mb-0.5 text-[10px] font-bold uppercase opacity-70">The owner</p>}
-                {m.content}
-              </div>
-            </div>
-          ))}
-          {busy && (
-            <div className="flex justify-start">
-              <div className="rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm text-muted-foreground shadow-chunky">typing…</div>
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-2 border-t bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="flex gap-2">
-            <Input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
-              placeholder="Ask about a product…"
-              aria-label="Chat message"
-            />
-            <button onClick={send} disabled={busy} className="grid size-11 shrink-0 place-items-center rounded-xl text-white shadow-chunky disabled:opacity-50" style={{ background: accent }} aria-label="Send">
-              <Send className="size-4.5" />
-            </button>
-          </div>
-          {waHref && (
-            <a href={waHref} target="_blank" rel="noreferrer" className="block text-center text-[11px] font-semibold text-canopy underline-offset-2 hover:underline">
-              Prefer the real thing? Continue in WhatsApp →
-            </a>
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
-  );
 }

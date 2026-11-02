@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/auth";
 import { FALLBACK_AI_SETTINGS } from "@/lib/agent";
 import { encryptSecret, decryptSecret, maskSecret, vaultStatus } from "@/lib/crypto";
+import { presetById, type Wire } from "@/lib/ai-providers";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -18,8 +19,21 @@ export async function GET() {
   const meta = metaRow ? (JSON.parse(metaRow.value) as { appId?: string; appSecret?: string; configId?: string }) : {};
   // vault: the stored app secret is ciphertext — decrypt before masking so the mask matches the real secret
   const plainSecret = (await decryptSecret(meta.appSecret ?? null)) || process.env.META_APP_SECRET || "";
+  // AI config — never return the API key itself, only whether it's set + a mask
+  const aiRaw = aiRow ? (JSON.parse(aiRow.value) as Record<string, unknown>) : {};
+  const aiKeyEnc = typeof aiRaw.apiKey === "string" ? aiRaw.apiKey : null;
+  const aiKeyPlain = await decryptSecret(aiKeyEnc);
+  const ai = {
+    provider: typeof aiRaw.provider === "string" ? aiRaw.provider : "built-in",
+    wire: typeof aiRaw.wire === "string" ? aiRaw.wire : null,
+    baseUrl: typeof aiRaw.baseUrl === "string" ? aiRaw.baseUrl : "",
+    model: typeof aiRaw.model === "string" ? aiRaw.model : typeof aiRaw.defaultModel === "string" ? aiRaw.defaultModel : FALLBACK_AI_SETTINGS.model,
+    allowedModels: Array.isArray(aiRaw.allowedModels) ? (aiRaw.allowedModels as string[]) : FALLBACK_AI_SETTINGS.allowedModels,
+    apiKeySet: Boolean(aiKeyPlain),
+    apiKeyMask: aiKeyPlain ? maskSecret(aiKeyPlain) : null,
+  };
   return Response.json({
-    ai: aiRow ? JSON.parse(aiRow.value) : FALLBACK_AI_SETTINGS,
+    ai,
     meta: {
       appId: meta.appId ?? "",
       configId: meta.configId ?? "",
@@ -38,8 +52,48 @@ export async function PUT(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body) return jsonError("Invalid body.");
 
-  // ── AI model configuration ──
-  if (body.defaultModel !== undefined || body.allowedModels !== undefined) {
+  // ── AI provider configuration ──
+  if (body.ai !== undefined) {
+    const a = body.ai as Record<string, unknown>;
+    const provider = String(a.provider ?? "built-in").trim();
+    const preset = presetById(provider);
+    if (preset.id !== provider) return jsonError("Unknown AI provider — pick one from the list.");
+
+    let value: Record<string, unknown>;
+    if (provider === "built-in") {
+      const model = String(a.model ?? a.defaultModel ?? "").trim();
+      const allowedModels = Array.isArray(a.allowedModels)
+        ? (a.allowedModels as unknown[]).map((m) => String(m).trim()).filter(Boolean)
+        : [];
+      if (!model) return jsonError("Pick a default model.");
+      if (!allowedModels.includes(model)) return jsonError("The default model must be in the allowed list.");
+      value = { provider: "built-in", model, allowedModels };
+    } else {
+      const wire = String(a.wire ?? preset.wire ?? "openai").trim() as Wire;
+      if (!["openai", "anthropic", "gemini"].includes(wire)) return jsonError("Wire format must be openai, anthropic or gemini.");
+      const baseUrl = String(a.baseUrl ?? preset.baseUrl ?? "").trim();
+      try {
+        const u = new URL(baseUrl);
+        if (!/^https?:$/.test(u.protocol)) throw new Error("protocol");
+      } catch {
+        return jsonError("The base URL must be a valid http(s) URL, e.g. https://api.openai.com/v1 or http://localhost:11434/v1.");
+      }
+      const model = String(a.model ?? preset.models[0] ?? "").trim();
+      if (!model) return jsonError("Enter the model name your provider expects, e.g. gpt-4o-mini or llama3.2.");
+      const apiKeyIn = String(a.apiKey ?? "").trim();
+      const current = await db.systemSetting.findUnique({ where: { key: "ai" } });
+      const prevKeyEnc = current ? ((JSON.parse(current.value) as { apiKey?: string | null }).apiKey ?? null) : null;
+      const prevKey = await decryptSecret(prevKeyEnc);
+      const needsKey = !preset.keyOptional;
+      const key = apiKeyIn || prevKey || "";
+      if (needsKey && !key) return jsonError("Paste the API key from your provider — it's stored encrypted and never shown again.");
+      value = { provider, wire, baseUrl, model, apiKey: key ? await encryptSecret(key) : null, allowedModels: preset.models };
+    }
+    await db.systemSetting.upsert({ where: { key: "ai" }, create: { key: "ai", value: JSON.stringify(value) }, update: { value: JSON.stringify(value) } });
+  }
+
+  // ── Legacy inline AI shape (defaultModel/allowedModels at top level) ──
+  if (body.defaultModel !== undefined && body.ai === undefined) {
     const defaultModel = String(body.defaultModel ?? "").trim();
     const allowedModels = Array.isArray(body.allowedModels)
       ? body.allowedModels.map((m: unknown) => String(m).trim()).filter(Boolean)

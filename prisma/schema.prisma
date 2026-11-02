@@ -227,6 +227,7 @@ model OutboundMessage {
   provider          String   @default("simulated") // simulated | meta
   providerMessageId String?
   state             String   @default("queued")    // queued | sent | delivered | read | failed
+  error             String?  // provider failure reason (real delivery receipts)
   body              String
   createdAt         DateTime @default(now())
 }

@@ -154,7 +154,9 @@ export async function POST(req: Request) {
         return jsonError("The WhatsApp number should be in international format, e.g. +1 555 014 2266 (8–15 digits) — or leave it empty for now.");
       }
       waData.whatsappNumber = number;
-      waData.whatsappStatus = "connected";
+      // Honest state: a bare number cannot receive agent replies. Real replies
+      // require the Meta Cloud API credentials — finished in Integrations.
+      waData.whatsappStatus = "pending";
       waData.whatsappEnabled = true;
     }
     const tgToken = body.telegramBotToken ? String(body.telegramBotToken).trim() : "";

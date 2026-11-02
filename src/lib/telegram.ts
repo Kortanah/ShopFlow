@@ -35,6 +35,53 @@ export async function verifyTelegramToken(token: string): Promise<{ ok: true; bo
 }
 
 /**
+ * Real connection health: getMe + getWebhookInfo + getUpdates in one pass.
+ * getUpdates also reveals real chats that already messaged the bot (people who
+ * opened the bot before the webhook was set) — used by the owner's test UI.
+ */
+export async function telegramConnectionCheck(token: string): Promise<{
+  ok: boolean;
+  error?: string;
+  bot?: TelegramBotInfo;
+  webhook?: { url: string; pendingUpdates: number; lastErrorMessage: string | null; lastErrorDate: number | null };
+  knownChats?: { id: string; name: string }[];
+}> {
+  const me = await verifyTelegramToken(token);
+  if (!me.ok) return { ok: false, error: me.error };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const [hookRes, updRes] = await Promise.all([
+      fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`, { signal: controller.signal }),
+      fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=10`, { signal: controller.signal }),
+    ]);
+    clearTimeout(timer);
+    const hook = await hookRes.json().catch(() => null);
+    const upd = await updRes.json().catch(() => null);
+    const knownChats = new Map<string, string>();
+    if (upd?.ok && Array.isArray(upd.result)) {
+      for (const u of upd.result) {
+        const chat = u?.message?.chat;
+        if (chat?.id) knownChats.set(String(chat.id), String(chat.first_name ?? chat.title ?? chat.username ?? "Chat"));
+      }
+    }
+    return {
+      ok: true,
+      bot: me.bot,
+      webhook: {
+        url: String(hook?.result?.url ?? ""),
+        pendingUpdates: Number(hook?.result?.pending_update_count ?? 0),
+        lastErrorMessage: hook?.result?.last_error_message ? String(hook.result.last_error_message) : null,
+        lastErrorDate: hook?.result?.last_error_date ? Number(hook.result.last_error_date) : null,
+      },
+      knownChats: [...knownChats.entries()].map(([id, name]) => ({ id, name })),
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? `Could not reach Telegram (${err.message})` : "Could not reach Telegram" };
+  }
+}
+
+/**
  * Point the bot's update webhook at this deployment (with our secret token).
  * Only called with a public HTTPS origin — Telegram rejects other URLs.
  */

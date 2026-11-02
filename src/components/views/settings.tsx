@@ -96,7 +96,7 @@ export function SettingsView() {
         </CardHeader>
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="font-heading text-lg font-bold">Free sandbox</p>
+            <p className="font-heading text-lg font-bold">Free plan</p>
             <p className="text-xs text-muted-foreground">Everything unlocked while we build together — pricing comes later.</p>
           </div>
           <Button variant="outline" className="bg-card" disabled>
@@ -109,7 +109,7 @@ export function SettingsView() {
         <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <ShieldCheck className="size-4 text-canopy" />
-            Sandbox demo — per-shop RLS is enforced server-side for every query.
+            Per-shop data isolation is enforced server-side for every query.
           </p>
           <Button variant="outline" className="gap-2 bg-card" onClick={signOut}>
             <LogOut className="size-4" /> Sign out

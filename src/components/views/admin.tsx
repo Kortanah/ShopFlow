@@ -11,21 +11,31 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
-import { api, money, timeAgo } from "@/lib/client";
+import { api, ApiError, money, timeAgo } from "@/lib/client";
 import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
 import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, FlaskConical, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X,
+  Activity, AppWindow, Bot, CheckCircle2, FlaskConical, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle,
 } from "lucide-react";
+import { AI_PRESETS } from "@/lib/ai-providers";
 import { ApiTester, ADMIN_API_GROUPS } from "@/components/views/api-tester";
 
+type AdminAiConfig = {
+  provider: string;
+  wire: string | null;
+  baseUrl: string;
+  model: string;
+  allowedModels: string[];
+  apiKeySet: boolean;
+  apiKeyMask: string | null;
+};
 type Overview = {
   stats: { users: number; shops: number; conversations: number; orders: number; revenue: number; messages: number; events: number; outbound: number; needsOwner: number };
   recentUsers: { id: string; email: string; name: string | null; role: string; suspended: boolean; createdAt: string }[];
   recentShops: { id: string; name: string; slug: string; published: boolean; whatsappStatus: string; telegramStatus: string; createdAt: string }[];
-  ai: { defaultModel: string; allowedModels: string[] };
+  ai: AdminAiConfig;
 };
 type AdminUser = {
   id: string; email: string; name: string | null; role: string; suspended: boolean; provider: string; createdAt: string;
@@ -48,6 +58,7 @@ const ADMIN_TABS = [
   { key: "ai", label: "AI model", icon: Bot },
   { key: "meta", label: "Meta app", icon: AppWindow },
   { key: "events", label: "Events", icon: Activity },
+  { key: "data", label: "Data", icon: Package },
   { key: "apitests", label: "API tests", icon: FlaskConical },
 ];
 
@@ -174,11 +185,6 @@ export function AdminView() {
             <RefreshCw className="size-3.5" />
             <span className="max-sm:hidden">Refresh</span>
           </Button>
-          {shop && (
-            <Button variant="outline" size="sm" className="hidden bg-card sm:inline-flex" onClick={() => navigate("/app")}>
-              Owner app
-            </Button>
-          )}
           <ThemeToggle />
         </header>
 
@@ -192,6 +198,7 @@ export function AdminView() {
             <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
             <TabsContent value="meta"><MetaTab /></TabsContent>
             <TabsContent value="events"><EventsTab /></TabsContent>
+            <TabsContent value="data"><DataTab /></TabsContent>
             <TabsContent value="apitests"><ApiTester groups={ADMIN_API_GROUPS} /></TabsContent>
           </Tabs>
         </main>
@@ -547,22 +554,62 @@ function RenameSlugDialog({ shop, onClose, onSaved }: { shop: AdminShop; onClose
   );
 }
 
-function AiTab({ ai, onSaved }: { ai: { defaultModel: string; allowedModels: string[] }; onSaved: () => void }) {
-  const [defaultModel, setDefaultModel] = useState(ai.defaultModel);
+function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
+  const [provider, setProvider] = useState(ai.provider || "built-in");
+  const [wire, setWire] = useState<string>(ai.wire ?? "openai");
+  const [baseUrl, setBaseUrl] = useState(ai.baseUrl);
+  const [model, setModel] = useState(ai.model);
+  const [apiKey, setApiKey] = useState("");
   const [models, setModels] = useState<string[]>(ai.allowedModels);
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const preset = AI_PRESETS.find((p) => p.id === provider) ?? AI_PRESETS[0];
+  const isBuiltIn = provider === "built-in";
+
+  function pickProvider(id: string) {
+    setProvider(id);
+    setTestResult(null);
+    const p = AI_PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    if (p.wire) setWire(p.wire);
+    setBaseUrl(p.baseUrl);
+    setModel(p.models[0] ?? "");
+  }
 
   async function save() {
     setBusy(true);
+    setTestResult(null);
     try {
-      await api.put("/api/admin/settings", { defaultModel, allowedModels: models });
-      toast.success("AI model configuration saved — applies to the next message in every shop");
+      await api.put("/api/admin/settings", {
+        ai: isBuiltIn
+          ? { provider, model, allowedModels: models }
+          : { provider, wire, baseUrl, model, apiKey: apiKey || undefined },
+      });
+      setApiKey("");
+      toast.success("AI provider saved — every new agent reply uses it");
       onSaved();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Save failed");
+      toast.error(e instanceof ApiError ? e.message : "Save failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** REAL connectivity test through the saved configuration. */
+  async function runTest() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const r = await api.post<{ ok: boolean; reply?: string; error?: string; provider: string; model: string; ms: number }>("/api/admin/ai-test", {});
+      if (r.ok) setTestResult({ ok: true, message: `${r.provider} · ${r.model} · ${r.ms}ms — “${(r.reply ?? "").slice(0, 140)}”` });
+      else setTestResult({ ok: false, message: r.error ?? "The provider did not answer." });
+    } catch (e) {
+      setTestResult({ ok: false, message: e instanceof ApiError ? e.message : "Could not reach the provider." });
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -576,59 +623,154 @@ function AiTab({ ai, onSaved }: { ai: { defaultModel: string; allowedModels: str
   return (
     <div className="max-w-2xl space-y-5 rounded-3xl border-2 bg-card p-6 shadow-chunky">
       <div>
-        <h3 className="flex items-center gap-2 font-heading text-lg font-bold"><Bot className="size-5 text-canopy" /> AI model configuration</h3>
+        <h3 className="flex items-center gap-2 font-heading text-lg font-bold"><Bot className="size-5 text-canopy" /> AI provider</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          The platform default runs any shop whose configured model isn't allowed. Owners pick models from this allow-list on
-          their Agent brain page.
+          Choose a well-known provider (paste its API key) or embed your own AI — a model on your local machine or server — by
+          picking a wire format and base URL. The same pipeline powers every shop's agent.
         </p>
       </div>
 
+      {/* Provider picker */}
       <div className="space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Allowed models</p>
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Provider</p>
         <div className="flex flex-wrap gap-2">
-          {models.map((m) => (
-            <Badge key={m} variant="outline" className={`gap-1.5 rounded-full px-3 py-1.5 font-mono text-xs ${m === defaultModel ? "border-transparent bg-canopy text-canopy-foreground" : "bg-background"}`}>
-              {m}
-              {m === defaultModel && <span className="text-[10px] font-bold uppercase">default</span>}
-              <button
-                onClick={() => setModels((ms) => ms.filter((x) => x !== m))}
-                aria-label={`Remove ${m}`}
-                className="rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive"
-              >
-                <X className="size-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <Input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Add a model id…" className="max-w-xs font-mono" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())} />
-          <Button variant="outline" className="gap-1.5 bg-card" onClick={addCustom}>
-            <Plus className="size-3.5" /> Add
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">Common presets: {MODEL_PRESETS.join(" · ")}</p>
-      </div>
-
-      <div className="space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Default model</p>
-        <div className="flex flex-wrap gap-2">
-          {models.map((m) => (
+          {AI_PRESETS.map((p) => (
             <button
-              key={m}
-              onClick={() => setDefaultModel(m)}
-              className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
-                m === defaultModel ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
+              key={p.id}
+              onClick={() => pickProvider(p.id)}
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                p.id === provider ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
               }`}
             >
-              {m}
+              {p.label}
             </button>
           ))}
         </div>
+        {!isBuiltIn && <p className="text-xs text-muted-foreground">API key: {preset.keyHint}</p>}
       </div>
 
-      <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || models.length === 0}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : "Save AI configuration"}
-      </Button>
+      {isBuiltIn ? (
+        <>
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Allowed models (owner-selectable)</p>
+            <div className="flex flex-wrap gap-2">
+              {models.map((m) => (
+                <Badge key={m} variant="outline" className={`gap-1.5 rounded-full px-3 py-1.5 font-mono text-xs ${m === model ? "border-transparent bg-canopy text-canopy-foreground" : "bg-background"}`}>
+                  {m}
+                  {m === model && <span className="text-[10px] font-bold uppercase">default</span>}
+                  <button
+                    onClick={() => setModels((ms) => ms.filter((x) => x !== m))}
+                    aria-label={`Remove ${m}`}
+                    className="rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <Input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Add a model id…" className="max-w-xs font-mono" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())} />
+              <Button variant="outline" className="gap-1.5 bg-card" onClick={addCustom}>
+                <Plus className="size-3.5" /> Add
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Common presets: {MODEL_PRESETS.join(" · ")}</p>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Default model</p>
+            <div className="flex flex-wrap gap-2">
+              {models.map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setModel(m)}
+                  className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
+                    m === model ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Wire format (how messages are sent)</p>
+            <div className="flex flex-wrap gap-2">
+              {(["openai", "anthropic", "gemini"] as const).map((w) => (
+                <button
+                  key={w}
+                  onClick={() => setWire(w)}
+                  className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
+                    w === wire ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
+                  }`}
+                >
+                  {w === "openai" ? "OpenAI-compatible" : w === "anthropic" ? "Anthropic (Claude)" : "Google Gemini"}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {wire === "openai" && "POST {base}/chat/completions — works for OpenAI, DeepSeek, Groq, OpenRouter, Ollama, vLLM, LM Studio…"}
+              {wire === "anthropic" && "POST {base}/v1/messages — Claude and Claude-compatible gateways."}
+              {wire === "gemini" && "POST {base}/models/{model}:generateContent — Google Gemini API."}
+            </p>
+          </div>
+
+          <div className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Base URL *</label>
+              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1 or http://localhost:11434/v1" className="font-mono text-xs" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Model name *</label>
+              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o-mini / llama3.2 / claude-sonnet-4-5" className="font-mono text-xs" />
+              {preset.models.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {preset.models.map((m) => (
+                    <button key={m} onClick={() => setModel(m)} className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${m === model ? "border-canopy bg-canopy/10 text-canopy" : "bg-background hover:bg-muted"}`}>
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">API key {preset.keyOptional ? "(optional)" : "*"}</label>
+              <Input
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                type="password"
+                autoComplete="off"
+                placeholder={ai.apiKeySet ? `Stored ${ai.apiKeyMask ?? "••••"} — paste a new key to replace` : "Paste the provider's API key"}
+              />
+              <p className="text-[11px] text-muted-foreground">Stored encrypted in the vault — never shown again, never sent to the browser.</p>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || (!isBuiltIn && (!baseUrl.trim() || !model.trim())) || (isBuiltIn && models.length === 0)}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : "Save AI provider"}
+        </Button>
+        <Button variant="outline" className="gap-2 bg-card" onClick={runTest} disabled={testing}>
+          {testing ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+          Send test prompt
+        </Button>
+      </div>
+      {testResult && (
+        <p
+          role="status"
+          className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] font-medium leading-relaxed ${
+            testResult.ok ? "border-canopy/30 bg-canopy/10 text-canopy" : "border-destructive/30 bg-destructive/10 text-destructive"
+          }`}
+        >
+          {testResult.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
+          <span>{testResult.message}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -802,6 +944,215 @@ function EventsTab() {
             </div>
           ))}
           {data !== null && data.outbound.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No outbound messages yet.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type AdminProduct = { id: string; name: string; price: number; stock: number; active: boolean; createdAt: string; shop: { name: string; slug: string } };
+type AdminOrder = { id: string; customerName: string; total: number; status: string; source: string; createdAt: string; shop: { name: string; slug: string } };
+type AdminConversation = { id: string; customerName: string; customerPhone: string; status: string; channel: string; lastMessageAt: string; shop: { name: string; slug: string } };
+
+const ORDER_STATUSES = ["new", "confirmed", "fulfilled", "cancelled"] as const;
+
+/** Direct view into the platform's database — products, orders and conversations across every shop, editable where it makes sense. */
+function DataTab() {
+  const [data, setData] = useState<{ products: AdminProduct[]; orders: AdminOrder[]; conversations: AdminConversation[] } | null>(null);
+  const [edits, setEdits] = useState<Record<string, { price: string; stock: string }>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api.get<{ products: AdminProduct[]; orders: AdminOrder[]; conversations: AdminConversation[] }>("/api/admin/data");
+      setData(d);
+      setEdits(Object.fromEntries(d.products.map((p) => [p.id, { price: String(p.price), stock: String(p.stock) }])));
+    } catch {
+      toast.error("Could not load platform data");
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function saveProduct(p: AdminProduct) {
+    const e = edits[p.id];
+    setBusy(p.id);
+    try {
+      await api.patch(`/api/admin/products/${p.id}`, { price: Number(e.price), stock: Number(e.stock), active: p.active === false ? false : undefined });
+      toast.success(`${p.name} updated`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Update failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function toggleProduct(p: AdminProduct, active: boolean) {
+    setBusy(p.id);
+    try {
+      await api.patch(`/api/admin/products/${p.id}`, { active });
+      await load();
+    } catch {
+      toast.error("Update failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function setOrderStatus(o: AdminOrder, status: string) {
+    setBusy(o.id);
+    try {
+      await api.patch(`/api/admin/orders/${o.id}`, { status });
+      toast.success(`Order → ${status}`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Update failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!data) return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
+
+  return (
+    <div className="space-y-5">
+      {/* Products */}
+      <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+        <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Products — every shop ({data.products.length})</p>
+        <div className="thin-scroll max-h-96 overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Product</TableHead>
+                <TableHead>Shop</TableHead>
+                <TableHead className="w-24">Price</TableHead>
+                <TableHead className="w-20">Stock</TableHead>
+                <TableHead className="w-20">Active</TableHead>
+                <TableHead className="w-16" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.products.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell className="max-w-40 truncate font-medium">{p.name}</TableCell>
+                  <TableCell className="text-muted-foreground">{p.shop.name}</TableCell>
+                  <TableCell>
+                    <Input
+                      value={edits[p.id]?.price ?? ""}
+                      onChange={(ev) => setEdits((s) => ({ ...s, [p.id]: { ...(s[p.id] ?? { stock: String(p.stock) }), price: ev.target.value } }))}
+                      inputMode="decimal"
+                      className="h-8 w-20 font-mono text-xs"
+                      aria-label={`Price of ${p.name}`}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      value={edits[p.id]?.stock ?? ""}
+                      onChange={(ev) => setEdits((s) => ({ ...s, [p.id]: { ...(s[p.id] ?? { price: String(p.price) }), stock: ev.target.value } }))}
+                      inputMode="numeric"
+                      className="h-8 w-16 font-mono text-xs"
+                      aria-label={`Stock of ${p.name}`}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Switch checked={p.active} onCheckedChange={(v) => toggleProduct(p, v)} disabled={busy === p.id} aria-label={`Toggle ${p.name}`} />
+                  </TableCell>
+                  <TableCell>
+                    <Button size="sm" variant="outline" className="h-8 bg-card" onClick={() => saveProduct(p)} disabled={busy === p.id}>
+                      {busy === p.id ? <Loader2 className="size-3 animate-spin" /> : "Save"}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {data.products.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No products yet.</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Orders */}
+      <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+        <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Orders — every shop ({data.orders.length})</p>
+        <div className="thin-scroll max-h-96 overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Customer</TableHead>
+                <TableHead>Shop</TableHead>
+                <TableHead>Total</TableHead>
+                <TableHead>Source</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.orders.map((o) => (
+                <TableRow key={o.id}>
+                  <TableCell className="font-medium">{o.customerName}</TableCell>
+                  <TableCell className="text-muted-foreground">{o.shop.name}</TableCell>
+                  <TableCell className="font-mono text-xs">{money(o.total)}</TableCell>
+                  <TableCell><Badge variant="outline" className="rounded-full px-2 py-0 text-[10px]">{o.source}</Badge></TableCell>
+                  <TableCell>
+                    <select
+                      value={o.status}
+                      onChange={(ev) => setOrderStatus(o, ev.target.value)}
+                      disabled={busy === o.id}
+                      aria-label={`Status of order for ${o.customerName}`}
+                      className="rounded-lg border bg-background px-2 py-1 text-xs font-semibold"
+                    >
+                      {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {data.orders.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">No orders yet.</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
+      {/* Conversations */}
+      <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+        <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Conversations — every shop ({data.conversations.length})</p>
+        <div className="thin-scroll max-h-96 overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Customer</TableHead>
+                <TableHead>Shop</TableHead>
+                <TableHead>Channel</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Last activity</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.conversations.map((c) => (
+                <TableRow key={c.id}>
+                  <TableCell className="font-medium">
+                    {c.customerName}
+                    <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{c.customerPhone}</span>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{c.shop.name}</TableCell>
+                  <TableCell><Badge variant="outline" className="rounded-full px-2 py-0 text-[10px] capitalize">{c.channel}</Badge></TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${c.status === "agent" ? "border-transparent bg-canopy text-canopy-foreground" : c.status === "needs_owner" ? "border-transparent bg-marigold text-marigold-foreground" : ""}`}>
+                      {c.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{timeAgo(c.lastMessageAt)}</TableCell>
+                </TableRow>
+              ))}
+              {data.conversations.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">No conversations yet.</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
         </div>
       </div>
     </div>

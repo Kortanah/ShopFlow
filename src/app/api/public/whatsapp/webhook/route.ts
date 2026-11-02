@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import {
+  applyStatusUpdate,
   extractInboundMessage,
   findShopForInbound,
   processInbound,
@@ -29,7 +30,8 @@ export async function GET(req: Request) {
 
 /**
  * Receiver: signature-verified, stored-before-processing, idempotent.
- * v1: one WhatsApp business number forwards to one project.
+ * The agent run happens in the background — Meta gets its 200 within
+ * milliseconds, so it never times out and never re-delivers the same message.
  */
 export async function POST(req: Request) {
   const raw = await req.text();
@@ -39,6 +41,7 @@ export async function POST(req: Request) {
   try {
     payload = JSON.parse(raw);
   } catch {
+    await logWebhookFailure(null, null, "Unparseable payload — not JSON");
     return new Response("Bad payload", { status: 400 });
   }
 
@@ -47,42 +50,64 @@ export async function POST(req: Request) {
   const shop = await findShopForInbound(payload);
   const appSecret = await decryptSecret(shop?.waAppSecret ?? null);
   if (!verifyWebhookSignature(raw, signature, appSecret)) {
-    return new Response("Invalid signature", { status: 401 });
+    await logWebhookFailure(
+      shop?.id ?? null,
+      null,
+      shop?.waAppSecret
+        ? "Webhook signature check failed — the App Secret stored for this shop doesn't match the Meta app that sent the event."
+        : "Webhook signature check failed — this shop has no App Secret stored. Reconnect WhatsApp and paste the App Secret to authenticate incoming messages."
+    );
+    return Response.json({ ok: true, dropped: "bad-signature" });
   }
 
   const inbound = extractInboundMessage(payload);
   if (!inbound) {
-    // status updates & read receipts are acknowledged but not chat messages
-    return Response.json({ ok: true, ignored: true });
+    // delivery receipts (sent/delivered/read/failed) — apply them, then ack
+    const wasStatus = await applyStatusUpdate(payload);
+    return Response.json({ ok: true, ignored: !wasStatus, statusUpdate: wasStatus });
   }
 
   if (!shop) {
-    await db.channelEvent.create({
-      data: {
-        channel: "whatsapp",
-        providerMessageId: inbound.providerMessageId,
-        payload: raw,
-        status: "failed",
-        error: "No connected shop for this inbound message",
-      },
-    }).catch(() => {});
+    await logWebhookFailure(null, inbound.providerMessageId, "No connected shop matches this inbound message — check the WhatsApp number on your shops.");
     return Response.json({ ok: true, dropped: "no-shop" });
   }
 
-  try {
-    const result = await processInbound({
-      shopId: shop.id,
-      customerPhone: inbound.phone,
-      customerName: inbound.name,
-      text: inbound.text,
-      providerMessageId: inbound.providerMessageId,
-      rawPayload: raw,
-      viaWebhook: true,
-    });
-    return Response.json({ ok: true, result });
-  } catch (err) {
+  // Respond to Meta immediately; run the durable inbox + agent in the background.
+  void processInbound({
+    shopId: shop.id,
+    customerPhone: inbound.phone,
+    customerName: inbound.name,
+    text: inbound.text,
+    providerMessageId: inbound.providerMessageId,
+    rawPayload: raw,
+    viaWebhook: true,
+  }).catch(async (err) => {
     console.error("[webhook] processing failed", err);
-    // Event stays 'received' in the durable inbox so retries can recover it.
-    return Response.json({ ok: true, retriable: true }, { status: 200 });
-  }
+    // Event stays in the durable inbox; mark it failed with the reason so the
+    // owner (and the admin Events tab) can see exactly why nothing was replied.
+    await db.channelEvent
+      .updateMany({
+        where: { providerMessageId: inbound.providerMessageId, status: { not: "processed" } },
+        data: { status: "failed", error: err instanceof Error ? err.message : "Processing failed" },
+      })
+      .catch(() => {});
+  });
+
+  return Response.json({ ok: true });
+}
+
+async function logWebhookFailure(shopId: string | null, providerMessageId: string | null, error: string) {
+  console.error("[webhook]", error);
+  await db.channelEvent
+    .create({
+      data: {
+        shopId,
+        channel: "whatsapp",
+        providerMessageId: providerMessageId ?? `err.${Date.now()}`,
+        payload: "",
+        status: "failed",
+        error,
+      },
+    })
+    .catch(() => {});
 }

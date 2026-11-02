@@ -143,8 +143,9 @@ export function ShopFlowApp() {
       ) : (
         <LandingView />
       ))}
-      {/* One-time cookies & cache notice — shown on every surface until acknowledged */}
-      <CookieNotice />
+      {/* Cookies & cache notice — public surfaces only, and only until acknowledged.
+          Logged-in areas never nag with it. */}
+      {(subdomainView !== null || route === "/" || route === "/docs" || route.startsWith("/s/")) && <CookieNotice />}
     </SessionProvider>
   );
 }

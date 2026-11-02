@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/locale";
+import { decryptSecret } from "@/lib/crypto";
+import { callCustomLLM, presetById, type HistoryMessage, type Wire } from "@/lib/ai-providers";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -83,10 +85,24 @@ export function analyzeFlow(nodes: FlowNode[], edges: FlowEdge[]) {
 
 // ── AI model resolution (admin-controlled) ──────────────────────────────────
 
-export type AiSettings = { defaultModel: string; allowedModels: string[] };
+/**
+ * Platform AI configuration. provider "built-in" uses the ShopFlow runtime;
+ * anything else routes through the provider system (see lib/ai-providers):
+ * pick a well-known provider or a custom server, wire format, base URL + key.
+ */
+export type AiSettings = {
+  provider: string;
+  wire: Wire | null;
+  baseUrl: string;
+  model: string;
+  allowedModels: string[];
+};
 
 export const FALLBACK_AI_SETTINGS: AiSettings = {
-  defaultModel: "glm-4.6",
+  provider: "built-in",
+  wire: null,
+  baseUrl: "",
+  model: "glm-4.6",
   allowedModels: ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash", "glm-4-32b-0414-128k"],
 };
 
@@ -94,9 +110,22 @@ export async function getAiSettings(): Promise<AiSettings> {
   const row = await db.systemSetting.findUnique({ where: { key: "ai" } });
   if (!row) return FALLBACK_AI_SETTINGS;
   try {
-    const parsed = JSON.parse(row.value) as Partial<AiSettings>;
+    const parsed = JSON.parse(row.value) as Partial<AiSettings> & { defaultModel?: string };
+    if (parsed.provider && parsed.provider !== "built-in") {
+      const preset = presetById(parsed.provider);
+      return {
+        provider: parsed.provider,
+        wire: (parsed.wire ?? preset.wire) as Wire | null,
+        baseUrl: (parsed.baseUrl ?? preset.baseUrl).trim(),
+        model: (parsed.model ?? parsed.defaultModel ?? preset.models[0] ?? "").trim(),
+        allowedModels: Array.isArray(parsed.allowedModels) && parsed.allowedModels.length ? parsed.allowedModels : preset.models,
+      };
+    }
     return {
-      defaultModel: parsed.defaultModel ?? FALLBACK_AI_SETTINGS.defaultModel,
+      provider: "built-in",
+      wire: null,
+      baseUrl: "",
+      model: parsed.model ?? parsed.defaultModel ?? FALLBACK_AI_SETTINGS.model,
       allowedModels: Array.isArray(parsed.allowedModels) && parsed.allowedModels.length
         ? parsed.allowedModels
         : FALLBACK_AI_SETTINGS.allowedModels,
@@ -106,11 +135,12 @@ export async function getAiSettings(): Promise<AiSettings> {
   }
 }
 
-/** The shop's configured model, validated against the admin's allow-list. */
+/** The shop's configured model — owners may only override within the built-in allow-list. */
 async function resolveModel(profileModel: string | null | undefined, settings: AiSettings) {
+  if (settings.provider !== "built-in") return settings.model;
   const wanted = (profileModel ?? "").trim();
   if (wanted && settings.allowedModels.includes(wanted)) return wanted;
-  return settings.defaultModel;
+  return settings.model;
 }
 
 // ── System prompt ───────────────────────────────────────────────────────────
@@ -291,15 +321,41 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
 
 type ChatMessage = { role: "assistant" | "user"; content: string };
 
-async function callLLM(model: string, messages: ChatMessage[]): Promise<string> {
-  const { default: ZAI } = await import("z-ai-web-dev-sdk");
-  const zai = await ZAI.create();
-  const completion = await zai.chat.completions.create({
-    model: model as never,
-    messages,
-    thinking: { type: "disabled" },
+async function callLLM(model: string, messages: ChatMessage[], settings: AiSettings): Promise<string> {
+  if (settings.provider === "built-in") {
+    const { default: ZAI } = await import("z-ai-web-dev-sdk");
+    const zai = await ZAI.create();
+    const completion = await zai.chat.completions.create({
+      model: model as never,
+      messages,
+      thinking: { type: "disabled" },
+    });
+    return completion.choices[0]?.message?.content ?? "";
+  }
+
+  // External provider — the first message in `messages` carries the system prompt.
+  const [systemMsg, ...history] = messages;
+  const apiKey = (await decryptSecret(await getAiApiKey())) ?? "";
+  const result = await callCustomLLM({
+    wire: (settings.wire ?? "openai") as Wire,
+    baseUrl: settings.baseUrl,
+    apiKey,
+    model,
+    system: systemMsg?.content ?? "",
+    history: history as HistoryMessage[],
   });
-  return completion.choices[0]?.message?.content ?? "";
+  if (!result.ok) throw new Error(result.error);
+  return result.content;
+}
+
+async function getAiApiKey(): Promise<string | null> {
+  const row = await db.systemSetting.findUnique({ where: { key: "ai" } });
+  if (!row) return null;
+  try {
+    return (JSON.parse(row.value) as { apiKey?: string | null }).apiKey ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function extractToolCalls(text: string): { calls: { name: string; args: Record<string, unknown> }[]; remainder: string } {
@@ -324,7 +380,7 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
   const started = Date.now();
   const built = await buildSystemPrompt(shopId, { isTest: !!opts.isTest });
   if (!built) throw new Error("Agent profile missing");
-  const { system, caps, shop, profile, model } = built;
+  const { system, caps, shop, profile, model, settings } = built;
 
   const conversation = await db.conversation.findUnique({
     where: { id: conversationId },
@@ -365,7 +421,7 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
     let content = "";
     for (let attempt = 0; attempt < 2 && !content; attempt++) {
       try {
-        content = await callLLM(model, messages);
+        content = await callLLM(model, messages, settings);
       } catch (err) {
         console.error("[agent] LLM call failed", err);
       }

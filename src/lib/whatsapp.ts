@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
+import { formatMoney } from "@/lib/locale";
 import { runAgent } from "@/lib/agent";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { decryptSecret } from "@/lib/crypto";
@@ -204,11 +205,13 @@ export async function sendOutbound(opts: {
       providerMessageId,
       state,
       body: opts.body,
+      error: typeof deliveryMeta.error === "string" ? deliveryMeta.error : null,
     },
   });
 
-  // simulated provider callbacks (real Telegram sends confirm via webhook instead)
-  if (state === "sent") {
+  // Simulated-provider receipts only — real providers confirm delivery via
+  // webhook status callbacks (see applyStatusUpdate), never by timer.
+  if (state === "sent" && provider === "simulated") {
     setTimeout(async () => {
       try {
         await db.outboundMessage.update({ where: { id: outbound.id }, data: { state: "delivered" } });
@@ -235,7 +238,39 @@ async function patchMessageDelivery(messageId: string, state: string) {
   await db.message.update({ where: { id: messageId }, data: { meta: JSON.stringify(meta) } });
 }
 
-// ── Inbound pipeline (shared by real webhook + simulator) ───────────────────
+/**
+ * Real delivery receipts: Meta posts status updates (sent/delivered/read/failed)
+ * for every outbound message. Apply them to the outbound + message records.
+ */
+export async function applyStatusUpdate(payload: any): Promise<boolean> {
+  try {
+    const statuses = payload?.entry?.[0]?.changes?.[0]?.value?.statuses;
+    if (!Array.isArray(statuses) || !statuses.length) return false;
+    for (const st of statuses) {
+      const providerMessageId = String(st?.id ?? "");
+      const status = String(st?.status ?? "");
+      if (!providerMessageId || !status) continue;
+      const outbound = await db.outboundMessage.findFirst({ where: { providerMessageId } });
+      if (!outbound) continue;
+      const state = ["delivered", "read", "failed"].includes(status) ? status : "sent";
+      const errMsg = st?.errors?.[0]?.message ? String(st.errors[0].message) : null;
+      await db.outboundMessage.update({
+        where: { id: outbound.id },
+        data: { state, ...(errMsg ? { error: errMsg } : {}) },
+      }).catch(() => {});
+      const msg = await db.message.findFirst({
+        where: { conversationId: outbound.conversationId, content: outbound.body },
+        orderBy: { createdAt: "desc" },
+      });
+      if (msg) await patchMessageDelivery(msg.id, state);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ── Inbound pipeline (shared by the real webhook) ───────────────────────
 
 export type InboundResult = {
   conversationId: string;
@@ -315,8 +350,23 @@ export async function processInbound(opts: {
     return { conversationId: conversation.id, status: "agent_off" };
   }
 
-  // 5. Run the agent
-  const run = await runAgent(fresh.shopId, conversation.id);
+  // 5. Run the agent — every inbound message gets a reply. If the agent itself
+  // fails, the customer still gets an honest fallback (never silence), and the
+  // event records why so the owner can see it in Integrations.
+  let run: Awaited<ReturnType<typeof runAgent>>;
+  try {
+    run = await runAgent(fresh.shopId, conversation.id);
+  } catch (err) {
+    console.error("[inbound] agent run failed", err);
+    const fallback = await fallbackReply(fresh.shopId);
+    await db.channelEvent
+      .update({ where: { id: event.id }, data: { error: `Agent run failed: ${err instanceof Error ? err.message : "unknown"}` } })
+      .catch(() => {});
+    await sendOutbound({ shopId: fresh.shopId, conversationId: conversation.id, role: "agent", body: fallback, channel, meta: { agentError: true } });
+    await db.conversation.update({ where: { id: conversation.id }, data: { lastMessageAt: new Date() } });
+    await markProcessed(event.id);
+    return { conversationId: conversation.id, status: "agent_replied", agentReply: fallback };
+  }
   await sendOutbound({
     shopId: fresh.shopId,
     conversationId: conversation.id,
@@ -334,60 +384,19 @@ async function markProcessed(eventId: string) {
   await db.channelEvent.update({ where: { id: eventId }, data: { status: "processed" } });
 }
 
-/** Simulator: fabricate a Meta-style inbound event without a real WhatsApp connection. */
-export async function simulateInbound(shopId: string, from: string, name: string, text: string) {
-  const providerMessageId = `sim.${randomUUID()}`;
-  const payload = {
-    object: "whatsapp_business_account",
-    entry: [
-      {
-        id: "SIMULATED",
-        changes: [
-          {
-            value: {
-              messaging_product: "whatsapp",
-              metadata: { display_phone_number: "15550142", phone_number_id: "SIMULATED" },
-              contacts: [{ profile: { name }, wa_id: from.replace(/[^0-9]/g, "") }],
-              messages: [{ from, id: providerMessageId, timestamp: String(Math.floor(Date.now() / 1000)), text: { body: text }, type: "text" }],
-            },
-            field: "messages",
-          },
-        ],
-      },
-    ],
-  };
-  return processInbound({
-    shopId,
-    customerPhone: from,
-    customerName: name,
-    text,
-    providerMessageId,
-    rawPayload: JSON.stringify(payload),
-    viaWebhook: false,
+/** Last-resort reply built from REAL shop data — used only when the agent itself errors out. */
+async function fallbackReply(shopId: string): Promise<string> {
+  const shop = await db.shop.findUnique({
+    where: { id: shopId },
+    include: { products: { where: { active: true }, take: 2, orderBy: { sortOrder: "asc" } }, agentProfile: true },
   });
-}
-
-/** Simulator for the Telegram channel — same durable pipeline, tagged telegram. */
-export async function simulateTelegramInbound(shopId: string, from: string, name: string, text: string) {
-  const update = {
-    update_id: Math.floor(100_000_000 + Math.random() * 899_999_999),
-    message: {
-      message_id: Math.floor(100_000 + Math.random() * 899_999),
-      from: { id: 900_000_001, is_bot: false, first_name: name },
-      chat: { id: 900_000_001, type: "private", first_name: name },
-      date: Math.floor(Date.now() / 1000),
-      text,
-    },
-  };
-  void from;
-  return processInbound({
-    shopId,
-    customerPhone: `tg:900000001`,
-    customerName: name,
-    text,
-    providerMessageId: `tg.${update.message.message_id}.${update.message.chat.id}`,
-    rawPayload: JSON.stringify(update),
-    viaWebhook: false,
-    channel: "telegram",
-  });
+  if (!shop) return "Thanks for your message! The shop owner will get back to you shortly.";
+  const products = shop.products.map((p) => `• ${p.name} — ${formatMoney(p.price, shop.currency)}`);
+  return [
+    shop.agentProfile?.greeting || `Hi! Thanks for messaging ${shop.name}.`,
+    products.length ? `A few things we offer right now:\n${products.join("\n")}` : "",
+    "I'm having a brief technical hiccup, so a human will confirm anything else — one moment!",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

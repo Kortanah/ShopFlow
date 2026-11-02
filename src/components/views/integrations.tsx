@@ -15,13 +15,13 @@ import {
   Copy,
   ExternalLink,
   Loader2,
-  MessageSquarePlus,
   Phone,
   PlugZap,
   RefreshCw,
   Send,
   ShieldCheck,
   Table2,
+  XCircle,
 } from "lucide-react";
 
 type IntegrationData = {
@@ -30,9 +30,10 @@ type IntegrationData = {
     number: string | null;
     enabled: boolean;
     real: boolean;
-    webhookUrl: string;
+    webhookUrl: string | null;
     webhookReady: boolean;
     verifyToken: string;
+    credentials: { tokenSet: boolean; phoneIdSet: boolean; appSecretSet: boolean; verifyTokenSet: boolean };
     note: string;
   };
   telegram: {
@@ -40,16 +41,24 @@ type IntegrationData = {
     botUsername: string | null;
     tokenSet: boolean;
     enabled: boolean;
-    webhookUrl: string;
+    webhookUrl: string | null;
     webhookReady: boolean;
     note: string;
   };
   sheets: { id: string; name: string; rows: number; status: string; note: string }[];
-  recentEvents: { id: string; channel: string; providerMessageId: string; status: string; receivedAt: string }[];
-  recentOutbound: { id: string; state: string; body: string; createdAt: string }[];
+  recentEvents: { id: string; channel: string; providerMessageId: string; status: string; error: string | null; receivedAt: string }[];
+  recentOutbound: { id: string; provider: string; state: string; error: string | null; body: string; createdAt: string }[];
 };
 
 type SheetData = { id: string; name: string; columns: string[]; rows: string[][] };
+
+type TgCheckResponse = {
+  ok: boolean;
+  error?: string;
+  bot?: { username: string };
+  webhook?: { url: string; pendingUpdates: number; lastErrorMessage: string | null };
+  knownChats?: { id: string; name: string }[];
+};
 
 function TelegramIcon({ className = "size-4" }: { className?: string }) {
   return <Send className={className} />;
@@ -68,6 +77,33 @@ function ErrorNote({ message }: { message: string }) {
     <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-[13px] font-medium leading-relaxed text-destructive">
       {message}
     </p>
+  );
+}
+
+/** Inline action feedback — green with a tick on success, red with a cross on failure. */
+function StatusLine({ state, children }: { state: "ok" | "error"; children: React.ReactNode }) {
+  const ok = state === "ok";
+  return (
+    <p
+      role="status"
+      className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] font-medium leading-relaxed ${
+        ok ? "border-canopy/30 bg-canopy/10 text-canopy" : "border-destructive/30 bg-destructive/10 text-destructive"
+      }`}
+    >
+      {ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** One credential/requirement row — green tick when present, red cross when missing. */
+function HealthRow({ ok, label, hint }: { ok: boolean; label: string; hint?: string }) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border bg-background px-3 py-2">
+      {ok ? <CheckCircle2 className="size-4 shrink-0 text-canopy" /> : <XCircle className="size-4 shrink-0 text-destructive" />}
+      <span className={`min-w-0 flex-1 text-[13px] font-medium ${ok ? "" : "text-muted-foreground"}`}>{label}</span>
+      {hint && !ok && <span className="hidden min-w-0 truncate text-[11px] text-muted-foreground sm:block">{hint}</span>}
+    </div>
   );
 }
 
@@ -122,6 +158,7 @@ function WhatsAppWizard({
     setError("");
     if (!accessToken.trim()) return setError("Paste your WhatsApp access token first — see step 2 of the checklist.");
     if (!phoneNumberId.trim()) return setError("Enter the Phone Number ID — the numeric ID under WhatsApp → API Setup in your Meta app.");
+    if (!appSecret.trim()) return setError("The App Secret is required — Meta signs every webhook with it. Find it in Meta App Settings → Basic.");
     setBusy(true);
     try {
       await api.patch("/api/shop", {
@@ -216,8 +253,8 @@ function WhatsAppWizard({
                   <Input value={wabaId} onChange={(e) => setWabaId(e.target.value)} inputMode="numeric" placeholder="optional" />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold">App secret</label>
-                  <Input value={appSecret} onChange={(e) => setAppSecret(e.target.value)} type="password" autoComplete="off" placeholder="optional — webhook security" />
+                  <label className="text-xs font-semibold">App secret *</label>
+                  <Input value={appSecret} onChange={(e) => setAppSecret(e.target.value)} type="password" autoComplete="off" placeholder="required — webhook security" />
                 </div>
               </div>
               {error && <ErrorNote message={error} />}
@@ -299,13 +336,27 @@ export function IntegrationsView() {
   const { shop, refresh } = useSession();
   const [data, setData] = useState<IntegrationData | null>(null);
   const [sheets, setSheets] = useState<SheetData[]>([]);
-  const [testing, setTesting] = useState(false);
   const [tgToken, setTgToken] = useState("");
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState("");
   const [waError, setWaError] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [fbReady, setFbReady] = useState(false);
+  // real WhatsApp test send
+  const [waTestTo, setWaTestTo] = useState("");
+  const [waTestBusy, setWaTestBusy] = useState(false);
+  const [waTestResult, setWaTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // real Telegram check + test send
+  const [tgCheckBusy, setTgCheckBusy] = useState(false);
+  const [tgCheckResult, setTgCheckResult] = useState<{
+    ok: boolean;
+    message: string;
+    webhookUrl?: string;
+    pending?: number;
+    lastError?: string | null;
+    chats?: { id: string; name: string }[];
+  } | null>(null);
+  const [tgSendBusy, setTgSendBusy] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -352,16 +403,73 @@ export function IntegrationsView() {
     window.open("/api/integrations/whatsapp/oauth/start", "sf-wa-oauth", `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
   }
 
-  async function sendTest(channel: "whatsapp" | "telegram") {
-    setTesting(true);
+  /** REAL WhatsApp delivery test — sends an actual message through the shop's Meta credentials. */
+  async function waTestSend() {
+    setWaTestBusy(true);
+    setWaTestResult(null);
     try {
-      await api.post("/api/integrations", { action: "send_test_message", channel, text: "Hi! Is the sourdough still available?" });
-      toast.success(`Test message processed on ${channel === "telegram" ? "Telegram" : "WhatsApp"} — check the inbox for the agent's reply`);
-      await load();
-    } catch {
-      toast.error("Could not send the test message");
+      const res = await api.post<{ ok: boolean; providerMessageId?: string; error?: string }>("/api/integrations", {
+        action: "wa_test_send",
+        to: waTestTo,
+      });
+      if (res.ok) {
+        setWaTestResult({ ok: true, message: `Delivered to Meta${res.providerMessageId ? ` (message id ${res.providerMessageId.slice(-12)})` : ""}. Open WhatsApp on that phone, reply to the message, and your agent will answer it — that reply loop is the live end-to-end test.` });
+        void load();
+      } else {
+        setWaTestResult({ ok: false, message: res.error ?? "Meta refused the message — check the credentials." });
+      }
+    } catch (e) {
+      setWaTestResult({ ok: false, message: e instanceof ApiError ? e.message : "Could not reach Meta — check the connection and try again." });
     } finally {
-      setTesting(false);
+      setWaTestBusy(false);
+    }
+  }
+
+  /** REAL Telegram connection check — talks to the actual Telegram API. */
+  async function tgCheck() {
+    setTgCheckBusy(true);
+    setTgCheckResult(null);
+    try {
+      const res = await api.post<TgCheckResponse>("/api/integrations", { action: "tg_check" });
+      if (res.ok) {
+        const hookUrl = res.webhook?.url ? "registered" : "NOT registered — reconnect the bot to register it";
+        setTgCheckResult({
+          ok: true,
+          message: `@${res.bot?.username ?? "bot"} verified. Webhook: ${hookUrl}.`,
+          webhookUrl: res.webhook?.url || undefined,
+          pending: res.webhook?.pendingUpdates,
+          lastError: res.webhook?.lastErrorMessage,
+          chats: res.knownChats ?? [],
+        });
+      } else {
+        setTgCheckResult({ ok: false, message: res.error ?? "Telegram rejected the check — reconnect the bot." });
+      }
+    } catch (e) {
+      setTgCheckResult({ ok: false, message: e instanceof ApiError ? e.message : "Could not reach Telegram." });
+    } finally {
+      setTgCheckBusy(false);
+    }
+  }
+
+  /** REAL Telegram delivery test — sends a message to a chat that messaged the bot. */
+  async function tgTestSend(chatId: string) {
+    setTgSendBusy(chatId);
+    try {
+      const res = await api.post<{ ok: boolean; error?: string }>("/api/integrations", {
+        action: "tg_test_send",
+        chatId,
+        text: "Hi! This is a real delivery test from your ShopFlow agent. Reply to it and the agent will answer.",
+      });
+      if (res.ok) {
+        toast.success("Real message delivered — reply to it in Telegram to test the agent");
+        void load();
+      } else {
+        toast.error(res.error ?? "Telegram refused the message");
+      }
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not reach Telegram");
+    } finally {
+      setTgSendBusy(null);
     }
   }
 
@@ -443,7 +551,6 @@ export function IntegrationsView() {
     return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
   }
 
-  const waConnected = data.whatsapp.status === "connected";
   const tgConnected = data.telegram.status === "connected";
   const bothHidden = !data.whatsapp.enabled && !data.telegram.enabled;
 
@@ -468,44 +575,94 @@ export function IntegrationsView() {
               <span className="grid size-9 place-items-center rounded-xl bg-canopy text-canopy-foreground"><Phone className="size-4" /></span>
               WhatsApp Business
             </CardTitle>
-            <Badge className={`rounded-full border-transparent px-3 py-1 ${waConnected ? (data.whatsapp.real ? "bg-canopy text-canopy-foreground" : "bg-secondary text-secondary-foreground") : "bg-marigold text-marigold-foreground"}`}>
-              {waConnected ? (data.whatsapp.real ? "Connected · Meta Cloud API" : "Connected (sandbox)") : "Not connected"}
+            <Badge
+              className={`rounded-full border-transparent px-3 py-1 ${
+                data.whatsapp.status === "connected" && data.whatsapp.real
+                  ? "bg-canopy text-canopy-foreground"
+                  : data.whatsapp.status === "pending"
+                    ? "bg-marigold text-marigold-foreground"
+                    : "bg-secondary text-secondary-foreground"
+              }`}
+            >
+              {data.whatsapp.status === "connected" && data.whatsapp.real
+                ? "Live · Meta Cloud API"
+                : data.whatsapp.status === "pending"
+                  ? "Setup incomplete"
+                  : "Not connected"}
             </Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm leading-relaxed text-muted-foreground">{data.whatsapp.note}</p>
 
-          {waConnected && (
-            <ChannelVisibility
-              channel="whatsapp"
-              enabled={data.whatsapp.enabled}
-              connected={waConnected}
-              onToggle={(v) => toggleChannel("whatsapp", v)}
-            />
+          {(data.whatsapp.status !== "disconnected") && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Connection health</p>
+              <HealthRow ok={data.whatsapp.credentials.tokenSet} label="Access token" hint="Meta Business Settings → System users" />
+              <HealthRow ok={data.whatsapp.credentials.phoneIdSet} label="Phone number ID" hint="Meta app → WhatsApp → API Setup" />
+              <HealthRow ok={data.whatsapp.credentials.appSecretSet} label="App secret (webhook signature)" hint="Meta app → Settings → Basic" />
+              <HealthRow ok={data.whatsapp.credentials.verifyTokenSet} label="Webhook verify token" />
+              <HealthRow ok={data.whatsapp.webhookReady} label="Public HTTPS webhook reachable" hint="open this page on its public domain once" />
+            </div>
           )}
+
+          {data.whatsapp.webhookUrl && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Receiver webhook — paste into Meta app → WhatsApp → Configuration</label>
+              <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs">{data.whatsapp.webhookUrl}</span>
+                <Button variant="ghost" size="icon" className="size-7" onClick={() => copy(data.whatsapp.webhookUrl!, "Callback URL")} aria-label="Copy callback URL">
+                  <Copy className="size-3.5" />
+                </Button>
+              </div>
+              <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs">{data.whatsapp.verifyToken}</span>
+                <Button variant="ghost" size="icon" className="size-7" onClick={() => copy(data.whatsapp.verifyToken, "Verify token")} aria-label="Copy verify token">
+                  <Copy className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+
           {waError && <ErrorNote message={waError} />}
 
-          {waConnected ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" className="bg-card" onClick={() => disconnect("disconnect_whatsapp")}>
-                Disconnect
-              </Button>
-              <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => sendTest("whatsapp")} disabled={testing}>
-                {testing ? <Loader2 className="size-4 animate-spin" /> : <MessageSquarePlus className="size-4" />}
-                Run a test message
-              </Button>
-              {!data.whatsapp.real && fbReady && (
-                <Button variant="outline" className="shrink whitespace-normal gap-2 bg-card" onClick={connectWithFacebook}>
-                  <FacebookIcon className="size-4" /> Reconnect with Facebook
+          {data.whatsapp.status === "connected" && data.whatsapp.real ? (
+            <>
+              <ChannelVisibility channel="whatsapp" enabled={data.whatsapp.enabled} connected onToggle={(v) => toggleChannel("whatsapp", v)} />
+              <div className="space-y-2 rounded-2xl border bg-background p-3.5">
+                <p className="text-sm font-bold">Real delivery test</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Sends one real WhatsApp message through your Meta credentials. Reply to it from that phone — the agent's answer is the end-to-end proof.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    value={waTestTo}
+                    onChange={(e) => setWaTestTo(e.target.value)}
+                    placeholder="Your own WhatsApp number, e.g. +233 24 123 4567"
+                    inputMode="tel"
+                    className="min-w-0 flex-1"
+                  />
+                  <Button className="shrink bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={waTestSend} disabled={waTestBusy || waTestTo.replace(/[^0-9]/g, "").length < 8}>
+                    {waTestBusy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                    Send real test
+                  </Button>
+                </div>
+                {waTestResult && <StatusLine state={waTestResult.ok ? "ok" : "error"}>{waTestResult.message}</StatusLine>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" className="bg-card" onClick={() => disconnect("disconnect_whatsapp")}>
+                  Disconnect
                 </Button>
-              )}
-              {!data.whatsapp.real && (
+                {fbReady && (
+                  <Button variant="outline" className="shrink whitespace-normal gap-2 bg-card" onClick={connectWithFacebook}>
+                    <FacebookIcon className="size-4" /> Reconnect with Facebook
+                  </Button>
+                )}
                 <Button variant="outline" className="shrink whitespace-normal bg-card" onClick={() => setWizardOpen(true)}>
-                  <ShieldCheck className="size-4" /> Upgrade to the real Meta connection
+                  <ShieldCheck className="size-4" /> Update credentials
                 </Button>
-              )}
-            </div>
+              </div>
+            </>
           ) : (
             <div className="space-y-3">
               {fbReady && (
@@ -525,10 +682,10 @@ export function IntegrationsView() {
                   className={fbReady ? "gap-2 bg-card" : "gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90"}
                   onClick={() => setWizardOpen(true)}
                 >
-                  <ShieldCheck className="size-4" /> Connect WhatsApp (guided setup)
+                  <ShieldCheck className="size-4" /> Finish the connection (guided setup)
                 </Button>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Prefer to paste credentials yourself? Check prerequisites → verify your access token and Phone Number ID with Meta → register the webhook.
+                  Paste your access token, Phone Number ID and App secret → ShopFlow verifies them with Meta in real time → register the webhook shown above.
                 </p>
               </div>
             </div>
@@ -539,14 +696,17 @@ export function IntegrationsView() {
             <p className="mb-2 flex items-center gap-1.5 text-xs font-bold"><RefreshCw className="size-3" /> Durable webhook inbox (last 8)</p>
             <div className="thin-scroll max-h-40 space-y-1 overflow-y-auto">
               {data.recentEvents.map((e) => (
-                <div key={e.id} className="flex items-center gap-2 rounded-lg bg-card px-3 py-1.5 text-[11px]">
-                  <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${e.status === "processed" ? "text-canopy" : e.status === "failed" ? "text-destructive" : ""}`}>{e.status}</Badge>
-                  <Badge variant="outline" className="rounded-full px-2 py-0 text-[10px] capitalize">{e.channel}</Badge>
-                  <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{e.providerMessageId}</span>
-                  <span className="text-muted-foreground">{timeAgo(e.receivedAt)}</span>
+                <div key={e.id} className="rounded-lg bg-card px-3 py-1.5 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${e.status === "processed" ? "text-canopy" : e.status === "failed" ? "text-destructive" : ""}`}>{e.status}</Badge>
+                    <Badge variant="outline" className="rounded-full px-2 py-0 text-[10px] capitalize">{e.channel}</Badge>
+                    <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{e.providerMessageId}</span>
+                    <span className="text-muted-foreground">{timeAgo(e.receivedAt)}</span>
+                  </div>
+                  {e.error && <p className="mt-1 text-[11px] font-medium leading-relaxed text-destructive">{e.error}</p>}
                 </div>
               ))}
-              {data.recentEvents.length === 0 && <p className="py-3 text-center text-xs text-muted-foreground">No webhook events yet — send a test message.</p>}
+              {data.recentEvents.length === 0 && <p className="py-3 text-center text-xs text-muted-foreground">No webhook events yet — message your WhatsApp number and they appear here instantly.</p>}
             </div>
           </div>
         </CardContent>
@@ -579,12 +739,48 @@ export function IntegrationsView() {
           {tgError && <ErrorNote message={tgError} />}
 
           {tgConnected ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" className="bg-card" onClick={() => disconnect("disconnect_telegram")}>Disconnect</Button>
-              <Button variant="outline" className="bg-card" onClick={() => sendTest("telegram")} disabled={testing}>
-                <Send className="size-3.5" /> Run a test message
-              </Button>
-            </div>
+            <>
+              <ChannelVisibility channel="telegram" enabled={data.telegram.enabled} connected onToggle={(v) => toggleChannel("telegram", v)} />
+              <div className="space-y-2 rounded-2xl border bg-background p-3.5">
+                <p className="text-sm font-bold">Real connection check</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Asks the real Telegram API whether your bot is valid, whether the webhook is registered, and who has messaged it.
+                </p>
+                <Button variant="outline" className="bg-card" onClick={tgCheck} disabled={tgCheckBusy}>
+                  {tgCheckBusy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  Run real check
+                </Button>
+                {tgCheckResult && (
+                  <div className="space-y-2">
+                    <StatusLine state={tgCheckResult.ok ? "ok" : "error"}>{tgCheckResult.message}</StatusLine>
+                    {tgCheckResult.ok && tgCheckResult.lastError && (
+                      <StatusLine state="error">Telegram last webhook error: {tgCheckResult.lastError}</StatusLine>
+                    )}
+                    {tgCheckResult.ok && (tgCheckResult.chats?.length ?? 0) > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-xs font-bold">Chats that already messaged your bot — send a real test:</p>
+                        {tgCheckResult.chats!.map((c) => (
+                          <div key={c.id} className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2 text-xs">
+                            <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                            <span className="shrink-0 font-mono text-muted-foreground">{c.id}</span>
+                            <Button size="sm" variant="outline" className="h-7 gap-1 bg-card" onClick={() => tgTestSend(c.id)} disabled={tgSendBusy !== null}>
+                              {tgSendBusy === c.id ? <Loader2 className="size-3 animate-spin" /> : <Send className="size-3" />}
+                              Send
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {tgCheckResult.ok && (tgCheckResult.chats?.length ?? 0) === 0 && (
+                      <p className="text-xs text-muted-foreground">No chats yet — open your bot in Telegram and send it any message, then re-run the check.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" className="bg-card" onClick={() => disconnect("disconnect_telegram")}>Disconnect</Button>
+              </div>
+            </>
           ) : (
             <div className="space-y-3">
               <div className="space-y-1.5">
@@ -620,10 +816,12 @@ export function IntegrationsView() {
           <div className="space-y-1.5">
             <label className="text-xs font-semibold">Receiver webhook (secret-token verified)</label>
             <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2.5">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs">{data.telegram.webhookUrl}</span>
-              <Button variant="ghost" size="icon" className="size-7" onClick={() => copy(data.telegram.webhookUrl, "Telegram webhook URL")} aria-label="Copy Telegram webhook URL">
-                <Copy className="size-3.5" />
-              </Button>
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">{data.telegram.webhookUrl ?? "(open this page on its public domain to get the webhook URL)"}</span>
+              {data.telegram.webhookUrl && (
+                <Button variant="ghost" size="icon" className="size-7" onClick={() => copy(data.telegram.webhookUrl!, "Telegram webhook URL")} aria-label="Copy Telegram webhook URL">
+                  <Copy className="size-3.5" />
+                </Button>
+              )}
             </div>
             {!data.telegram.webhookReady && (
               <p className="text-xs text-muted-foreground">Open the app on its public domain once — Telegram webhooks need a public HTTPS address, and reconnecting then registers it automatically.</p>
@@ -640,12 +838,12 @@ export function IntegrationsView() {
               <span className="grid size-9 place-items-center rounded-xl bg-secondary text-secondary-foreground"><Table2 className="size-4" /></span>
               Google Sheets
             </CardTitle>
-            <Badge className="rounded-full border-transparent bg-canopy px-3 py-1 text-canopy-foreground">Connected (sandbox)</Badge>
+            <Badge className="rounded-full border-transparent bg-canopy px-3 py-1 text-canopy-foreground">Connected</Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            The connector runs server-side only: flow nodes read live rows into the agent's context and append rows when tools fire. In production this is the Google Sheets API via the same interface.
+            The connector runs server-side only: flow nodes read live rows into the agent's context and append rows when tools fire.
           </p>
           <div className="grid gap-4 md:grid-cols-2">
             {sheets.map((s) => (
@@ -694,10 +892,14 @@ export function IntegrationsView() {
         </CardHeader>
         <CardContent className="thin-scroll max-h-56 space-y-1 overflow-y-auto">
           {data.recentOutbound.map((o) => (
-            <div key={o.id} className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2 text-xs">
-              <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${o.state === "read" ? "text-canopy" : ""}`}>{o.state}</Badge>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{o.body}</span>
-              <span className="shrink-0 text-muted-foreground">{timeAgo(o.createdAt)}</span>
+            <div key={o.id} className="rounded-xl border bg-background px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${o.state === "read" || o.state === "delivered" ? "text-canopy" : o.state === "failed" ? "text-destructive" : ""}`}>{o.state}</Badge>
+                <Badge variant="outline" className="rounded-full px-2 py-0 text-[10px]">{o.provider}</Badge>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">{o.body}</span>
+                <span className="shrink-0 text-muted-foreground">{timeAgo(o.createdAt)}</span>
+              </div>
+              {o.error && <p className="mt-1 font-medium text-destructive">{o.error}</p>}
             </div>
           ))}
           {data.recentOutbound.length === 0 && <p className="py-3 text-center text-xs text-muted-foreground">No outbound messages yet.</p>}
@@ -711,7 +913,7 @@ export function IntegrationsView() {
           await refresh();
           await load();
         }}
-        webhookUrl={data.whatsapp.webhookUrl}
+        webhookUrl={data.whatsapp.webhookUrl ?? "(open this page on its public domain to get the webhook URL)"}
         verifyToken={data.whatsapp.verifyToken}
       />
     </div>
