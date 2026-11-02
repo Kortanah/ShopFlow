@@ -23,7 +23,7 @@ export function LandingView() {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
-            <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/s/marigold-market")}>
+            <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/s/marigold-market?from=landing")}>
               Demo shop
             </Button>
             <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
@@ -54,7 +54,7 @@ export function LandingView() {
                 <Button size="lg" className="gap-2 bg-canopy text-canopy-foreground shadow-chunky hover:bg-canopy/90" onClick={() => navigate("/auth")}>
                   Build your shop <ArrowRight className="size-4" />
                 </Button>
-                <Button size="lg" variant="outline" className="gap-2 bg-card shadow-chunky" onClick={() => navigate("/s/marigold-market")}>
+                <Button size="lg" variant="outline" className="gap-2 bg-card shadow-chunky" onClick={() => navigate("/s/marigold-market?from=landing")}>
                   <Store className="size-4" /> Peek at a live mini shop
                 </Button>
               </div>
@@ -213,7 +213,7 @@ export function LandingView() {
           <div className="flex flex-wrap items-center justify-center gap-5 text-sm text-muted-foreground">
             <button className="hover:text-foreground" onClick={() => navigate("/auth")}>Sign in</button>
             <button className="hover:text-foreground" onClick={() => navigate("/docs")}>Documentation</button>
-            <button className="hover:text-foreground" onClick={() => navigate("/s/marigold-market")}>Demo shop</button>
+            <button className="hover:text-foreground" onClick={() => navigate("/s/marigold-market?from=landing")}>Demo shop</button>
             <span>Demo build · {new Date().getFullYear()}</span>
           </div>
         </div>

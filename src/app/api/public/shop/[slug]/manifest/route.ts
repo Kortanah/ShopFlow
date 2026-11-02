@@ -27,13 +27,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       ];
 
   const manifest = {
+    id: `/#/s/${shop.slug}`,
     name: `${shop.name} — mini shop`,
     short_name: shop.name.slice(0, 12),
     description: `Order from ${shop.name} — the mini shop, now on your home screen.`,
     start_url: `/#/s/${shop.slug}?source=pwa`,
     scope: "/",
     display: "standalone",
-    orientation: "portrait",
     background_color: "#faf6ec",
     theme_color: themeColor,
     icons,

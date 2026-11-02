@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CountrySelect } from "@/components/ui/country-select";
 import { CurrencySelect } from "@/components/ui/currency-select";
+import { CategorySelect } from "@/components/ui/category-select";
 import { useSession } from "@/components/session";
 import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
@@ -476,7 +477,7 @@ function ProductEditor({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pe-cat">Category</Label>
-              <Input id="pe-cat" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} placeholder="Bakery" />
+              <CategorySelect id="pe-cat" value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
             </div>
           </div>
           <div className="space-y-1.5">

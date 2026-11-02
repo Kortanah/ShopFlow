@@ -8,7 +8,7 @@ import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { LogoMark } from "@/components/brand";
 import { toast } from "sonner";
-import { Clock, Download, MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, X } from "lucide-react";
+import { ArrowLeft, Clock, Download, MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, X } from "lucide-react";
 
 type PublicShop = {
   name: string;
@@ -38,7 +38,13 @@ type ChatMsg = { id: string | number; role: string; content: string };
 
 const ACCENT: Record<string, string> = { marigold: "#f1a33c", canopy: "#0d5c3f", terracotta: "#a4603a" };
 
-export function MiniShopView({ slug }: { slug: string }) {
+export function MiniShopView({ slug: slugParam }: { slug: string }) {
+  // slug may carry a query (e.g. "marigold-market?from=landing" when the visitor
+  // arrived from the landing page's "Peep at a live mini shop" button).
+  const [slug, fromLanding] = useMemo(() => {
+    const [s, q] = slugParam.split("?");
+    return [s, new URLSearchParams(q ?? "").get("from") === "landing"];
+  }, [slugParam]);
   const [data, setData] = useState<{ shop: PublicShop; products: PublicProduct[] } | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [category, setCategory] = useState("All");
@@ -199,6 +205,15 @@ export function MiniShopView({ slug }: { slug: string }) {
           style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.9) 1.4px, transparent 1.4px)", backgroundSize: "20px 20px" }}
         />
         <div className="relative mx-auto max-w-3xl px-4 py-9 text-white">
+          {fromLanding && (
+            <button
+              onClick={() => navigate("/")}
+              className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 text-xs font-bold backdrop-blur transition-colors hover:bg-white/30"
+              aria-label="Back to the ShopFlow landing page"
+            >
+              <ArrowLeft className="size-3.5" /> Back to ShopFlow
+            </button>
+          )}
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-widest opacity-85">Mini shop</p>
@@ -262,7 +277,7 @@ export function MiniShopView({ slug }: { slug: string }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-bold">Download {shop.name} as an app</span>
-            <span className="block text-xs text-muted-foreground">Installs on your phone's home screen — opens like a real shop app.</span>
+            <span className="block text-xs text-muted-foreground">Installs on Android, iPhone, iPad and Windows — opens like a real shop app.</span>
           </span>
           <Download className="size-4 shrink-0 text-muted-foreground" />
         </button>
@@ -383,7 +398,7 @@ export function MiniShopView({ slug }: { slug: string }) {
       {/* Cart sheet */}
       <Sheet open={cartOpen} onOpenChange={setCartOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
-          <SheetHeader className="px-0 pb-2">
+          <SheetHeader className="px-0 pt-2 pb-2">
             <SheetTitle className="font-heading">Your order</SheetTitle>
           </SheetHeader>
           <div className="thin-scroll max-h-[50vh] space-y-2 overflow-y-auto">
@@ -458,12 +473,24 @@ export function MiniShopView({ slug }: { slug: string }) {
       {/* Install instructions (shown when the browser can't prompt natively) */}
       <Sheet open={installHint} onOpenChange={setInstallHint}>
         <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
-          <SheetHeader className="px-0 pb-2">
-            <SheetTitle className="flex items-center gap-2 font-heading">Install {shop.name} on your phone</SheetTitle>
+          <SheetHeader className="px-0 pt-2 pb-2">
+            <SheetTitle className="flex items-center gap-2 font-heading">Install {shop.name} on your device</SheetTitle>
           </SheetHeader>
           <div className="space-y-2.5 text-sm text-muted-foreground">
-            <p><strong className="text-foreground">iPhone (Safari):</strong> tap the Share button <span className="inline-block rounded border px-1.5 py-0.5 text-xs">↑</span> → "Add to Home Screen".</p>
-            <p><strong className="text-foreground">Android (Chrome):</strong> tap the ⋮ menu → "Install app" / "Add to Home screen".</p>
+            <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">
+              <strong className="text-foreground">{PLATFORM_COPY[installPlatform()].label}:</strong>{" "}
+              {PLATFORM_COPY[installPlatform()].steps}
+            </p>
+            <div className="space-y-1.5 text-xs">
+              <p className="font-semibold text-foreground">On other devices:</p>
+              {(["ios", "android", "windows"] as const)
+                .filter((p) => p !== installPlatform())
+                .map((p) => (
+                  <p key={p}>
+                    <strong className="text-foreground">{PLATFORM_COPY[p].label}:</strong> {PLATFORM_COPY[p].steps}
+                  </p>
+                ))}
+            </div>
             <p className="rounded-xl bg-secondary px-3 py-2 text-xs text-secondary-foreground">The shop gets its own icon — {shop.logoUrl ? "your logo" : "the ShopFlow mark"} — and opens full-screen like a native app.</p>
           </div>
           <Button className="mt-4 w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setInstallHint(false)}>Got it</Button>
@@ -487,6 +514,20 @@ export function MiniShopView({ slug }: { slug: string }) {
 function omit(obj: Record<string, number>, key: string) {
   const { [key]: _, ...rest } = obj;
   return rest;
+}
+
+const PLATFORM_COPY: Record<"ios" | "android" | "windows", { label: string; steps: string }> = {
+  ios: { label: "iPhone / iPad (Safari)", steps: 'tap the Share button ↑ → "Add to Home Screen".' },
+  android: { label: "Android (Chrome)", steps: 'tap the ⋮ menu → "Install app" / "Add to Home screen".' },
+  windows: { label: "Windows (Edge / Chrome)", steps: 'click the install icon in the address bar — or the ⋯ menu → "Apps" → "Install this site as an app".' },
+};
+
+function installPlatform(): "ios" | "android" | "windows" {
+  if (typeof navigator === "undefined") return "android";
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  if (/Windows/i.test(ua)) return "windows";
+  return "android";
 }
 
 function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string | null; logoUrl: string | null }) {
@@ -576,7 +617,7 @@ function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }:
           )}
         </div>
 
-        <div className="space-y-2 border-t bg-card p-3">
+        <div className="space-y-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="flex gap-2">
             <Input
               value={text}

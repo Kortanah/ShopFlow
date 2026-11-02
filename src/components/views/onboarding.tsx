@@ -14,6 +14,7 @@ import { slugifySubdomain } from "@/lib/channels";
 import { CountrySelect } from "@/components/ui/country-select";
 import { CurrencySelect } from "@/components/ui/currency-select";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { CategorySelect } from "@/components/ui/category-select";
 import { currencyForCountry } from "@/lib/locale";
 import { toast } from "sonner";
 import { Banknote, Check, Globe, ImagePlus, Loader2, Lock, Phone, Plus, Send, Trash2, X } from "lucide-react";
@@ -455,7 +456,7 @@ export function OnboardingView() {
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs">Category</Label>
-                    <Input value={d.category} onChange={(e) => setDrafts((ds) => ds.map((x, j) => (j === i ? { ...x, category: e.target.value } : x)))} placeholder="Bakery" />
+                    <CategorySelect value={d.category} onChange={(category) => setDrafts((ds) => ds.map((x, j) => (j === i ? { ...x, category } : x)))} />
                   </div>
                   <Button
                     type="button"

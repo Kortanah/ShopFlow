@@ -8,12 +8,27 @@ export const metadata: Metadata = {
   description:
     "ShopFlow gives any small business a mini shop website and an AI shopkeeper that answers customers on WhatsApp, takes orders, checks stock and hands off to you when it matters.",
   keywords: ["ShopFlow", "WhatsApp shop", "AI agent", "small business", "mini shop"],
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "ShopFlow",
+    statusBarStyle: "default",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 /** Without this, phones render the desktop page zoomed out. */
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  themeColor: "#0d5c3f",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
