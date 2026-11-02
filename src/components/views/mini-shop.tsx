@@ -93,11 +93,6 @@ export function MiniShopView({ slug }: { slug: string }) {
     }
     meta.content = ACCENT[s.accent] ?? ACCENT.marigold;
 
-    // service worker (offline shell)
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-
     // capture the browser's install prompt
     const onPrompt = (e: Event) => {
       e.preventDefault();
@@ -106,6 +101,22 @@ export function MiniShopView({ slug }: { slug: string }) {
     window.addEventListener("beforeinstallprompt", onPrompt);
     return () => window.removeEventListener("beforeinstallprompt", onPrompt);
   }, [data]);
+
+  // service worker (offline shell) — production only; dev purges stale SWs instead
+  useEffect(() => {
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      // when an updated SW takes over a page that an older SW loaded, reload once
+      // so the markup and the JS come from the same build (prevents hydration gaps)
+      let refreshing = false;
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController || refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
+    }
+  }, []);
 
   async function installApp() {
     if (installEvent) {

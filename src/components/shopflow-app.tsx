@@ -70,6 +70,36 @@ export function ShopFlowApp() {
     document.title = slugMatch ? "Mini shop · ShopFlow" : (titles[route] ?? "ShopFlow");
   }, [route]);
 
+  // In development there should never be a service worker: a leftover one (from an
+  // earlier production build) serves its cached HTML while fresh JS hydrates, which
+  // shows up as React hydration mismatches. Purge it on load, then refresh once if
+  // this very page was rendered by one.
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" || !("serviceWorker" in navigator)) return;
+    const sw = navigator.serviceWorker;
+    const wasControlled = Boolean(sw.controller);
+    void sw
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {});
+    if ("caches" in window) {
+      void caches
+        .keys()
+        .then((keys) => Promise.all(keys.filter((k) => k.startsWith("shopflow-")).map((k) => caches.delete(k))))
+        .catch(() => {});
+    }
+    if (wasControlled) {
+      let purged = false;
+      try {
+        purged = sessionStorage.getItem("sf-sw-purged") === "1";
+        sessionStorage.setItem("sf-sw-purged", "1");
+      } catch {
+        /* private mode — skip the reload guard, still fine without it */
+      }
+      if (!purged) window.location.reload();
+    }
+  }, []);
+
   // A real subdomain host renders that shop directly (no hash route needed).
   const subdomainView = sub.checking ? (
     <div className="grid min-h-screen place-items-center bg-background"><div className="size-8 animate-pulse rounded-full bg-canopy/30" /></div>
