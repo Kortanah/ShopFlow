@@ -1,5 +1,7 @@
 "use client";
 
+import { formatMoney } from "@/lib/locale";
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -31,8 +33,7 @@ export const api = {
 };
 
 export function money(n: number, currency = "USD") {
-  const symbol = currency === "USD" ? "$" : currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency + " ";
-  return `${symbol}${n.toFixed(2)}`;
+  return formatMoney(n, currency);
 }
 
 export function timeAgo(iso: string | Date) {

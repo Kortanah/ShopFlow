@@ -140,7 +140,7 @@ export function DocsView() {
                 },
                 {
                   title: "First products",
-                  body: "Add 2–3 products with names, prices and categories. You can add photos, descriptions and stock later in the Shop builder. Prices follow the currency you set in Settings.",
+                  body: "Add 2–3 products with names, prices and categories. You can add photos, descriptions and stock later in the Shop builder. Prices follow the currency you pick at sign-up (or later in the Shop builder).",
                 },
                 {
                   title: "Connect channels",
@@ -191,12 +191,13 @@ export function DocsView() {
           </Section>
 
           <Section id="minishop" title="4 · Mini shop, subdomain & logo" icon={<Store className="size-5" />}>
-            <H3>Your own web address</H3>
+            <H3>Your own web address — permanent</H3>
             <P>
-              Every shop gets a <strong>subdomain</strong> — <code>yourname.shopflow.app</code> — chosen during onboarding. The name
-              is checked live against the database: <strong>if it's taken, you must pick another one</strong> (we show free
-              alternatives). The same name also drives the shop's path link <code>/s/yourname</code> and its PWA identity. You can
-              change it later under Shop builder → Web address, subject to the same availability rule.
+              Every shop gets a <strong>subdomain</strong> — <code>yourname.shopflow.app</code> — chosen once during onboarding.
+              The name is checked live against the database: <strong>if it's taken, you must pick another one</strong> (we show
+              free alternatives). The same name also drives the shop's path link <code>/s/yourname</code> and its PWA identity.
+              <strong> Subdomains are permanent</strong>: owners can't rename them later anywhere in the app — if you ever truly
+              need to move, only a ShopFlow platform admin can change it for you.
             </P>
             <H3>Your logo everywhere</H3>
             <P>

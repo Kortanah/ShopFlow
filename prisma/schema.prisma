@@ -72,6 +72,7 @@ model Shop {
   telegramStatus  String   @default("disconnected") // disconnected | connected
   telegramEnabled Boolean  @default(true) // show the Telegram button on the mini shop
   currency        String   @default("USD")
+  country         String?  // business country, ISO 3166-1 alpha-2 (drives phone dial code + currency suggestion)
   accent          String   @default("marigold") // theme accent key
   published       Boolean  @default(false)
   onboardingStep  Int      @default(0)

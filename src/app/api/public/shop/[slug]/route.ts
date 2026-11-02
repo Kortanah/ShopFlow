@@ -26,6 +26,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       whatsappEnabled: shop.whatsappEnabled,
       telegramBotUsername: shop.telegramEnabled && shop.telegramStatus === "connected" ? shop.telegramBotUsername : null,
       telegramEnabled: shop.telegramEnabled,
+      currency: shop.currency,
       accent: shop.accent,
     },
     products: shop.products.map((p) => ({

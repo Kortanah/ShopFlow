@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { formatMoney } from "@/lib/locale";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -141,7 +142,7 @@ async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
   }
 
   if (caps.catalog && shop.products.length) {
-    const money = (n: number) => `${shop.currency === "USD" ? "$" : shop.currency + " "}${n.toFixed(2)}`;
+    const money = (n: number) => formatMoney(n, shop.currency);
     parts.push(
       `Product catalog (name — price — stock):\n${shop.products
         .map((p) => `- ${p.name} — ${money(p.price)} — ${p.stock} in stock${p.description ? ` (${p.description})` : ""}`)
@@ -259,7 +260,7 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
       }
       return `Order created: #${order.id.slice(-6).toUpperCase()} — ${resolved
         .map((i) => `${i.qty}× ${i.name}`)
-        .join(", ")} — total $${order.total.toFixed(2)}. Status: new.`;
+        .join(", ")} — total ${formatMoney(order.total, ctx.currency)}. Status: new.`;
     }
     case "append_sheet_row": {
       if (!ctx.caps.canSheetAppend) return "Tool unavailable: no Google Sheet add-row node connected.";

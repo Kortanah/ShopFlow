@@ -24,6 +24,7 @@ export async function GET() {
           onboardingDone: shop.onboardingDone,
           onboardingStep: shop.onboardingStep,
           currency: shop.currency,
+          country: shop.country,
           accent: shop.accent,
         }
       : null,

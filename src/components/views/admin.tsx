@@ -5,15 +5,17 @@ import { Button } from "@/components/ui/button";
 import { BackButton } from "@/components/ui/back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { api, money, timeAgo } from "@/lib/client";
+import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
 import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, Bot, Loader2, MessageSquare, Package, Plus, RefreshCw, ShieldCheck, Store, Trash2, Users, X,
+  Activity, Bot, Loader2, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, Users, X,
 } from "lucide-react";
 
 type Overview = {
@@ -281,6 +283,7 @@ function UsersTab() {
 
 function ShopsTab() {
   const [shops, setShops] = useState<AdminShop[] | null>(null);
+  const [renaming, setRenaming] = useState<AdminShop | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -351,9 +354,14 @@ function ShopsTab() {
               </TableCell>
               <TableCell className="hidden text-xs text-muted-foreground lg:table-cell">{timeAgo(s.createdAt)}</TableCell>
               <TableCell className="pr-3 text-right sm:pr-5">
-                <Button variant="ghost" size="icon" className="size-7 text-destructive" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id, s.name)}>
-                  <Trash2 className="size-3.5" />
-                </Button>
+                <div className="flex justify-end gap-1">
+                  <Button variant="outline" size="icon" className="size-7 bg-card" aria-label={`Change web address of ${s.name}`} onClick={() => setRenaming(s)}>
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="size-7 text-destructive" aria-label={`Delete ${s.name}`} onClick={() => remove(s.id, s.name)}>
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
               </TableCell>
             </TableRow>
           ))}
@@ -363,7 +371,105 @@ function ShopsTab() {
         </TableBody>
       </Table>
       </div>
+      {renaming && <RenameSlugDialog shop={renaming} onClose={() => setRenaming(null)} onSaved={load} />}
     </div>
+  );
+}
+
+/**
+ * Admin-only subdomain rename. Owners can't change their web address anywhere
+ * in the app — this dialog is the single sanctioned path.
+ */
+function RenameSlugDialog({ shop, onClose, onSaved }: { shop: AdminShop; onClose: () => void; onSaved: () => void }) {
+  const [slug, setSlug] = useState(shop.slug);
+  const [check, setCheck] = useState<{ available: boolean; reason: string | null; suggestions: string[] } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const cleaned = slugifySubdomain(slug);
+  const clientError = cleaned === shop.slug ? null : validateSubdomain(cleaned);
+  const unchanged = cleaned === shop.slug;
+
+  // live availability against the public check endpoint
+  useEffect(() => {
+    if (unchanged || cleaned.length < 3) {
+      setCheck(null);
+      return;
+    }
+    setChecking(true);
+    const t = setTimeout(() => {
+      api
+        .get<{ available: boolean; reason: string | null; suggestions: string[] }>(`/api/public/subdomain?slug=${encodeURIComponent(cleaned)}`)
+        .then(setCheck)
+        .catch(() => setCheck(null))
+        .finally(() => setChecking(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [cleaned, unchanged]);
+
+  const canSave = !unchanged && !clientError && check?.available === true && !checking && !busy;
+
+  async function save() {
+    setError("");
+    setBusy(true);
+    try {
+      await api.patch(`/api/admin/shops/${shop.id}`, { slug: cleaned });
+      toast.success(`"${shop.name}" moved to ${cleaned}.shopflow.app`);
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not rename");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="rounded-3xl sm:max-w-md">
+        <DialogHeader className="text-left">
+          <DialogTitle className="font-heading">Change web address</DialogTitle>
+          <DialogDescription>
+            Move <strong>{shop.name}</strong> to a new subdomain. Owners can&apos;t change this themselves — this is the only place it can happen.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Input value={slug} onChange={(e) => setSlug(slugifySubdomain(e.target.value))} className="font-mono" aria-label="New subdomain" />
+            <span className="shrink-0 rounded-xl bg-muted px-2.5 py-2 font-mono text-xs text-muted-foreground">.shopflow.app</span>
+          </div>
+          <p className={`text-xs ${error ? "font-medium text-destructive" : unchanged ? "text-muted-foreground" : clientError ? "text-destructive" : checking ? "text-muted-foreground" : check?.available ? "text-canopy" : "text-destructive"}`}>
+            {error ||
+              (unchanged
+                ? "Current address — pick a new name to move the shop."
+                : clientError ||
+                  (checking
+                    ? "Checking availability…"
+                    : check?.available
+                      ? `Available — the mini shop will live at ${cleaned}.shopflow.app.`
+                      : check?.reason ?? "Checking availability…"))}
+          </p>
+          {check && !check.available && check.suggestions.length > 0 && !unchanged && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">Free right now:</span>
+              {check.suggestions.map((s) => (
+                <button key={s} type="button" onClick={() => setSlug(s)} className="rounded-full border bg-card px-2.5 py-1 font-mono text-xs font-semibold text-canopy transition-colors hover:bg-canopy/10">
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="outline" className="bg-card" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={!canSave} onClick={save}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : "Move shop"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

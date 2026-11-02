@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
 import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
-import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
 import { verifyTelegramToken, setTelegramWebhook, deleteTelegramWebhook } from "@/lib/telegram";
 import { verifyWhatsAppCredentials } from "@/lib/whatsapp";
+import { isKnownCountry, isKnownCurrency } from "@/lib/locale";
 import { publicOrigin } from "@/lib/origin";
 
 // Route reads session/DB — never cache.
@@ -35,10 +35,24 @@ export async function PATCH(req: Request) {
 
   const waDigits = (v: string) => v.replace(/[^0-9]/g, "");
   const data: Record<string, unknown> = {};
-  for (const key of ["name", "tagline", "about", "address", "hours", "accent", "currency"] as const) {
+  for (const key of ["name", "tagline", "about", "address", "hours", "accent", "currency", "country"] as const) {
     if (body[key] !== undefined) data[key] = String(body[key]);
   }
   if (typeof body.published === "boolean") data.published = body.published;
+
+  // Country / currency are validated against the shared locale tables; an empty
+  // country clears it. Currency is stored upper-cased (ISO 4217 style).
+  if (data.currency !== undefined) {
+    const code = String(data.currency).trim().toUpperCase();
+    if (!isKnownCurrency(code)) return jsonError("That currency isn't in our list — pick one from the dropdown.");
+    data.currency = code;
+  }
+  if (data.country !== undefined) {
+    const iso = String(data.country).trim().toUpperCase();
+    if (!iso) data.country = null;
+    else if (!isKnownCountry(iso)) return jsonError("That country isn't in our list — pick one from the dropdown.");
+    else data.country = iso;
+  }
 
   if (body.action === "connect_whatsapp") {
     // simple connect: number only (sandbox delivery) — used by onboarding & quick setup
@@ -137,14 +151,9 @@ export async function PATCH(req: Request) {
   }
 
   if (body.action === "change_slug") {
-    const slug = slugifySubdomain(String(body.slug ?? ""));
-    const err = validateSubdomain(slug);
-    if (err) return jsonError(err);
-    if (slug !== ctx.shop.slug) {
-      const clash = await db.shop.findUnique({ where: { slug } });
-      if (clash) return jsonError(`"${slug}" is already taken — choose another name.`);
-      data.slug = slug;
-    }
+    // The subdomain is permanent for owners — picked once at onboarding.
+    // Only a platform admin can rename it (via /api/admin/shops/[id]).
+    return jsonError("Your web address is permanent — only a ShopFlow platform admin can change it.", 403);
   }
 
   const shop = await db.shop.update({ where: { id: ctx.shop.id }, data, include: { products: { orderBy: { sortOrder: "asc" } } } });

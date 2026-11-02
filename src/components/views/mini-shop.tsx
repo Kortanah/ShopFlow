@@ -22,6 +22,7 @@ type PublicShop = {
   whatsappEnabled: boolean;
   telegramBotUsername: string | null;
   telegramEnabled: boolean;
+  currency: string;
   accent: string;
 };
 type PublicProduct = {
@@ -158,8 +159,8 @@ export function MiniShopView({ slug }: { slug: string }) {
     const text =
       customText ??
       `Hi ${data?.shop.name ?? ""}! I'd like to order:\n${cartItems
-        .map((i) => `• ${i.qty}× ${i.product.name} — ${money(i.product.price * i.qty)}`)
-        .join("\n")}\nTotal: ${money(cartTotal)}`;
+        .map((i) => `• ${i.qty}× ${i.product.name} — ${money(i.product.price * i.qty, data?.shop.currency ?? "USD")}`)
+        .join("\n")}\nTotal: ${money(cartTotal, data?.shop.currency ?? "USD")}`;
     return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
   }
 
@@ -303,7 +304,7 @@ export function MiniShopView({ slug }: { slug: string }) {
                 <h3 className="text-sm font-bold leading-snug">{p.name}</h3>
                 {p.description && <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{p.description}</p>}
                 <div className="mt-auto flex items-center justify-between pt-1.5">
-                  <span className="font-heading text-base font-bold">{money(p.price)}</span>
+                  <span className="font-heading text-base font-bold">{money(p.price, shop.currency)}</span>
                   {p.inStock && (
                     <button
                       onClick={() => {
@@ -356,7 +357,7 @@ export function MiniShopView({ slug }: { slug: string }) {
                 rel="noreferrer"
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
               >
-                <MessageCircle className="size-4" /> Order on WhatsApp · {money(cartTotal)}
+                <MessageCircle className="size-4" /> Order on WhatsApp · {money(cartTotal, shop.currency)}
               </a>
             ) : shop.telegramBotUsername ? (
               <a
@@ -365,14 +366,14 @@ export function MiniShopView({ slug }: { slug: string }) {
                 rel="noreferrer"
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
               >
-                <Send className="size-4" /> Order on Telegram · {money(cartTotal)}
+                <Send className="size-4" /> Order on Telegram · {money(cartTotal, shop.currency)}
               </a>
             ) : (
               <Button
                 className="flex-1 gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90"
                 onClick={() => setCartOpen(true)}
               >
-                Review order · {money(cartTotal)}
+                Review order · {money(cartTotal, shop.currency)}
               </Button>
             )}
           </div>
@@ -390,7 +391,7 @@ export function MiniShopView({ slug }: { slug: string }) {
               <div key={product.id} className="flex items-center gap-3 rounded-2xl border bg-background p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold">{product.name}</p>
-                  <p className="text-xs text-muted-foreground">{money(product.price)} each</p>
+                  <p className="text-xs text-muted-foreground">{money(product.price, shop.currency)} each</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -409,13 +410,13 @@ export function MiniShopView({ slug }: { slug: string }) {
                     <Plus className="size-3.5 sm:size-3" />
                   </button>
                 </div>
-                <p className="w-16 text-right text-sm font-bold">{money(product.price * qty)}</p>
+                <p className="w-16 text-right text-sm font-bold">{money(product.price * qty, shop.currency)}</p>
               </div>
             ))}
           </div>
           <div className="mt-4 flex items-center justify-between border-t pt-3">
             <span className="text-sm text-muted-foreground">Total</span>
-            <span className="font-heading text-xl font-bold">{money(cartTotal)}</span>
+            <span className="font-heading text-xl font-bold">{money(cartTotal, shop.currency)}</span>
           </div>
           <div className="mt-3 grid gap-2">
             {shop.whatsappNumber && (

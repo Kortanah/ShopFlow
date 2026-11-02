@@ -11,8 +11,12 @@ import { useSession } from "@/components/session";
 import { api, ApiError } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { slugifySubdomain } from "@/lib/channels";
+import { CountrySelect } from "@/components/ui/country-select";
+import { CurrencySelect } from "@/components/ui/currency-select";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { currencyForCountry } from "@/lib/locale";
 import { toast } from "sonner";
-import { Check, Globe, ImagePlus, Loader2, Plus, Send, Trash2, X } from "lucide-react";
+import { Banknote, Check, Globe, ImagePlus, Loader2, Lock, Phone, Plus, Send, Trash2, X } from "lucide-react";
 
 type Draft = { name: string; price: string; category: string };
 type SubCheck = { slug: string; available: boolean; reason: string | null; suggestions: string[] } | null;
@@ -35,6 +39,9 @@ export function OnboardingView() {
   const { user, shop, loading, refresh } = useSession();
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
+  // The subdomain is permanent: as soon as the shop exists, no one but a
+  // platform admin can change it — the field becomes read-only.
+  const subLocked = Boolean(shop?.slug);
 
   // step 1
   const [name, setName] = useState("");
@@ -47,6 +54,10 @@ export function OnboardingView() {
   const [checking, setChecking] = useState(false);
   const [logoData, setLogoData] = useState<string | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  // business country + currency (step 1) — country drives the phone dial code in step 3
+  const [country, setCountry] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [currencyTouched, setCurrencyTouched] = useState(false);
   // step 2
   const [drafts, setDrafts] = useState<Draft[]>([{ name: "", price: "", category: "" }]);
   // step 3
@@ -67,12 +78,19 @@ export function OnboardingView() {
       setTagline((t) => t || shop.tagline || "");
       setWaNumber((w) => w || shop.whatsappNumber || "");
       setSubdomain((s) => s || shop.slug || "");
+      setCountry((c) => c || shop.country || "");
+      setCurrency((cur) => cur || shop.currency || "USD");
       setStep((s) => Math.max(s, shop.onboardingStep || 1));
     }
   }, [shop]);
 
-  // Live subdomain availability check (debounced)
+  // Live subdomain availability check (debounced) — only while the address is
+  // still being picked; a locked subdomain is never re-checked.
   useEffect(() => {
+    if (subLocked) {
+      setSubCheck(null);
+      return;
+    }
     const slug = slugifySubdomain(subdomain);
     if (!slug || slug.length < 3) {
       setSubCheck(null);
@@ -87,7 +105,7 @@ export function OnboardingView() {
         .finally(() => setChecking(false));
     }, 350);
     return () => clearTimeout(t);
-  }, [subdomain]);
+  }, [subdomain, subLocked]);
 
   async function pickLogo(file: File | undefined) {
     if (!file) return;
@@ -102,8 +120,8 @@ export function OnboardingView() {
 
   async function saveStep1(e: React.FormEvent) {
     e.preventDefault();
-    const slug = slugifySubdomain(subdomain);
-    if (subCheck && !subCheck.available) {
+    // A locked subdomain is simply not sent, so no availability check is needed.
+    if (!subLocked && subCheck && !subCheck.available) {
       toast.error(subCheck.reason ?? "That name is taken — pick another");
       return;
     }
@@ -111,8 +129,10 @@ export function OnboardingView() {
     try {
       await api.post("/api/onboarding", {
         step: 1,
-        subdomain: slug,
+        ...(subLocked ? {} : { subdomain: slugifySubdomain(subdomain) }),
         business: { name, tagline, about, address, hours },
+        ...(country ? { country } : {}),
+        ...(currency ? { currency } : {}),
       });
       await refresh();
       // upload the logo once the shop exists (new accounts included)
@@ -293,32 +313,50 @@ export function OnboardingView() {
                 <Input id="ob-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Marigold Market" required minLength={2} />
               </div>
 
-              {/* Subdomain picker */}
+              {/* Subdomain picker — locked forever once the shop exists */}
               <div className="space-y-1.5">
                 <Label htmlFor="ob-sub" className="flex items-center gap-1.5">
-                  <Globe className="size-3.5" /> Web address (subdomain) *
+                  <Globe className="size-3.5" /> Web address (subdomain){subLocked ? "" : " *"}
                 </Label>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <Input
-                      id="ob-sub"
-                      value={subdomain}
-                      onChange={(e) => setSubdomain(slugifySubdomain(e.target.value))}
-                      placeholder="marigold-market"
-                      className="pr-2 font-mono"
-                      required
-                      aria-describedby="ob-sub-help"
-                    />
-                    {checking && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+                {subLocked ? (
+                  <div className="flex items-center gap-2">
+                    <div className="flex flex-1 items-center gap-2 rounded-xl border-2 bg-muted/50 px-3 py-2.5">
+                      <Lock className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate font-mono text-sm">{subdomain}</span>
+                    </div>
+                    <span className="shrink-0 rounded-xl bg-muted px-3 py-2.5 font-mono text-sm text-muted-foreground">.shopflow.app</span>
                   </div>
-                  <span className="shrink-0 rounded-xl bg-muted px-3 py-2.5 font-mono text-sm text-muted-foreground">.shopflow.app</span>
-                </div>
-                <p id="ob-sub-help" className={`flex items-center gap-1.5 text-xs ${subState.ok === true ? "text-canopy" : subState.ok === false ? "text-destructive" : "text-muted-foreground"}`}>
-                  {subState.ok === true && <Check className="size-3.5" />}
-                  {subState.ok === false && <X className="size-3.5" />}
-                  {subState.msg}
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Input
+                        id="ob-sub"
+                        value={subdomain}
+                        onChange={(e) => setSubdomain(slugifySubdomain(e.target.value))}
+                        placeholder="marigold-market"
+                        className="pr-2 font-mono"
+                        required
+                        aria-describedby="ob-sub-help"
+                      />
+                      {checking && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+                    </div>
+                    <span className="shrink-0 rounded-xl bg-muted px-3 py-2.5 font-mono text-sm text-muted-foreground">.shopflow.app</span>
+                  </div>
+                )}
+                <p id="ob-sub-help" className={`flex items-center gap-1.5 text-xs ${subLocked ? "text-muted-foreground" : subState.ok === true ? "text-canopy" : subState.ok === false ? "text-destructive" : "text-muted-foreground"}`}>
+                  {subLocked ? (
+                    <>
+                      <Lock className="size-3.5" /> Locked — your web address is permanent. Only a ShopFlow platform admin can change it.
+                    </>
+                  ) : (
+                    <>
+                      {subState.ok === true && <Check className="size-3.5" />}
+                      {subState.ok === false && <X className="size-3.5" />}
+                      {subState.msg}
+                    </>
+                  )}
                 </p>
-                {subCheck && !subCheck.available && subCheck.suggestions.length > 0 && (
+                {!subLocked && subCheck && !subCheck.available && subCheck.suggestions.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-muted-foreground">Free right now:</span>
                     {subCheck.suggestions.map((s) => (
@@ -351,6 +389,39 @@ export function OnboardingView() {
                 <div className="space-y-1.5">
                   <Label htmlFor="ob-hours">Opening hours</Label>
                   <Input id="ob-hours" value={hours} onChange={(e) => setHours(e.target.value)} placeholder="Mon–Sat 8:00–19:00" />
+                </div>
+              </div>
+
+              {/* Country + currency — where you are, and what you get paid in */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ob-country" className="flex items-center gap-1.5">
+                    <Globe className="size-3.5" /> Country
+                  </Label>
+                  <CountrySelect
+                    id="ob-country"
+                    value={country || null}
+                    placeholder="Where is your business?"
+                    onChange={(iso) => {
+                      setCountry(iso);
+                      // suggest the local currency until the owner picks their own
+                      if (!currencyTouched) setCurrency(currencyForCountry(iso));
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ob-currency" className="flex items-center gap-1.5">
+                    <Banknote className="size-3.5" /> Currency
+                  </Label>
+                  <CurrencySelect
+                    id="ob-currency"
+                    value={currency || "USD"}
+                    onChange={(code) => {
+                      setCurrencyTouched(true);
+                      setCurrency(code);
+                    }}
+                  />
+                  <p className="text-xs text-muted-foreground">All prices on your mini shop, orders and agent replies use this currency.</p>
                 </div>
               </div>
             </div>
@@ -426,13 +497,14 @@ export function OnboardingView() {
               </div>
             </div>
             <div className="mt-6 space-y-1.5">
-              <Label htmlFor="ob-wa">
-                WhatsApp Business number <span className="text-xs font-normal text-muted-foreground">(optional)</span>
+              <Label htmlFor="ob-wa" className="flex items-center gap-1.5">
+                <Phone className="size-3.5" /> WhatsApp Business number <span className="text-xs font-normal text-muted-foreground">(optional)</span>
               </Label>
-              <Input id="ob-wa" value={waNumber} onChange={(e) => setWaNumber(e.target.value)} placeholder="+1 555 014 2266" inputMode="tel" />
+              <PhoneInput value={waNumber} onChange={setWaNumber} defaultCountry={shop?.country} id="ob-wa" />
               <p className="mt-2 rounded-xl bg-secondary px-4 py-3 text-xs leading-relaxed text-secondary-foreground">
-                Customers get an "Order on WhatsApp" button on your mini shop. For a fully automated Meta Cloud API connection
-                (real messages in and out), use the guided setup under Integrations after sign-up.
+                Pick the country first, then type the number without the dial code — it's added for you. Customers get an "Order on WhatsApp"
+                button on your mini shop. For a fully automated Meta Cloud API connection (real messages in and out), use the guided setup
+                under Integrations after sign-up.
               </p>
             </div>
             <div className="mt-5 space-y-1.5 rounded-2xl border bg-background p-4">

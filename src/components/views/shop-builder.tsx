@@ -9,12 +9,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CountrySelect } from "@/components/ui/country-select";
+import { CurrencySelect } from "@/components/ui/currency-select";
 import { useSession } from "@/components/session";
 import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
-import { slugifySubdomain } from "@/lib/channels";
 import { toast } from "sonner";
-import { Check, Copy, ExternalLink, Globe, ImagePlus, Loader2, Package, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { Banknote, Check, Copy, ExternalLink, Globe, ImagePlus, Loader2, Lock, Package, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 
 type Product = {
   id: string;
@@ -36,6 +37,7 @@ type FullShop = {
   hours: string | null;
   logoUrl: string | null;
   currency: string;
+  country: string | null;
   accent: string;
   published: boolean;
   telegramStatus: string;
@@ -67,15 +69,11 @@ export function ShopBuilderView() {
   const [savingShop, setSavingShop] = useState(false);
   const [editing, setEditing] = useState<Product | "new" | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const [slugDraft, setSlugDraft] = useState("");
-  const [slugCheck, setSlugCheck] = useState<{ available: boolean; reason: string | null; suggestions: string[] } | null>(null);
-  const [checkingSlug, setCheckingSlug] = useState(false);
 
   async function load() {
     try {
       const res = await api.get<{ shop: FullShop }>("/api/shop");
       setFull(res.shop);
-      setSlugDraft(res.shop.slug);
     } catch {
       toast.error("Could not load your shop");
     }
@@ -93,6 +91,8 @@ export function ShopBuilderView() {
             about: full.about ?? "",
             address: full.address ?? "",
             hours: full.hours ?? "",
+            currency: full.currency,
+            country: full.country ?? "",
           }
         : null,
     [full]
@@ -145,35 +145,6 @@ export function ShopBuilderView() {
       toast.success("Logo removed");
     } catch {
       toast.error("Could not remove the logo");
-    }
-  }
-
-  // live availability for the web-address editor
-  useEffect(() => {
-    const slug = slugifySubdomain(slugDraft);
-    if (!full || slug === full.slug || slug.length < 3) {
-      setSlugCheck(null);
-      return;
-    }
-    setCheckingSlug(true);
-    const t = setTimeout(() => {
-      api
-        .get<{ available: boolean; reason: string | null; suggestions: string[] }>(`/api/public/subdomain?slug=${encodeURIComponent(slug)}`)
-        .then(setSlugCheck)
-        .catch(() => setSlugCheck(null))
-        .finally(() => setCheckingSlug(false));
-    }, 350);
-    return () => clearTimeout(t);
-  }, [slugDraft, full]);
-
-  async function saveSlug() {
-    try {
-      await api.patch("/api/shop", { action: "change_slug", slug: slugifySubdomain(slugDraft) });
-      toast.success("Web address updated — your mini shop moved to the new name");
-      await load();
-      await refreshSession();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not rename");
     }
   }
 
@@ -272,38 +243,18 @@ export function ShopBuilderView() {
                 <Globe className="size-3.5" /> Web address (subdomain)
               </p>
               <div className="flex items-center gap-2">
-                <Input
-                  value={slugDraft}
-                  onChange={(e) => setSlugDraft(slugifySubdomain(e.target.value))}
-                  className="font-mono"
-                  aria-label="Subdomain"
-                />
-                <span className="shrink-0 rounded-xl bg-muted px-2.5 py-2 font-mono text-xs text-muted-foreground">.shopflow.app</span>
-              </div>
-              {slugDraft !== full.slug && (
-                <div className="mt-2 space-y-1.5">
-                  <p className={`flex items-center gap-1.5 text-xs ${slugCheck?.available ? "text-canopy" : slugCheck && !slugCheck.available ? "text-destructive" : "text-muted-foreground"}`}>
-                    {checkingSlug ? "Checking availability…" : slugCheck?.available ? (
-                      <><Check className="size-3.5" /> Available — save to move your shop here.</>
-                    ) : (
-                      slugCheck?.reason ?? "Checking availability…"
-                    )}
-                  </p>
-                  {slugCheck && !slugCheck.available && slugCheck.suggestions.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {slugCheck.suggestions.map((s) => (
-                        <button key={s} onClick={() => setSlugDraft(s)} className="rounded-full border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-canopy">
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <Button type="button" size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={!slugCheck?.available || checkingSlug} onClick={saveSlug}>
-                    Move shop to this address
-                  </Button>
+                <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border-2 bg-muted/50 px-3 py-2.5">
+                  <Lock className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate font-mono text-sm">{full.slug}</span>
                 </div>
-              )}
-              {slugDraft === full.slug && <p className="mt-2 text-xs text-muted-foreground">Customers reach your shop at <span className="font-mono">{full.slug}.shopflow.app</span> (and <span className="font-mono">/s/{full.slug}</span>).</p>}
+                <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 bg-card" onClick={copyLink}>
+                  <Copy className="size-3.5" /> Copy
+                </Button>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                Your web address is permanent: <span className="font-mono">{full.slug}.shopflow.app</span> (and <span className="font-mono">/s/{full.slug}</span>).
+                Only a ShopFlow platform admin can change it — contact support if you ever need to move.
+              </p>
             </div>
           </div>
 
@@ -329,6 +280,22 @@ export function ShopBuilderView() {
             <div className="space-y-1.5">
               <Label htmlFor="sb-hours">Opening hours</Label>
               <Input id="sb-hours" value={shopForm.hours} onChange={(e) => setFull((f) => (f ? { ...f, hours: e.target.value } : f))} />
+            </div>
+          </div>
+          {/* Country + currency — what you get paid in, shown across the whole shop */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="flex items-center gap-1.5">
+                <Globe className="size-3.5" /> Country
+              </Label>
+              <CountrySelect value={full.country} placeholder="Not set" onChange={(iso) => setFull((f) => (f ? { ...f, country: iso } : f))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="flex items-center gap-1.5">
+                <Banknote className="size-3.5" /> Currency
+              </Label>
+              <CurrencySelect value={full.currency} onChange={(code) => setFull((f) => (f ? { ...f, currency: code } : f))} />
+              <p className="text-xs text-muted-foreground">Used everywhere: mini shop, orders, agent replies and product prices.</p>
             </div>
           </div>
           <div className="space-y-1.5">

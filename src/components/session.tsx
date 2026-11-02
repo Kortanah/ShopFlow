@@ -18,6 +18,7 @@ export type SessionShop = {
   onboardingDone: boolean;
   onboardingStep: number;
   currency: string;
+  country?: string | null;
   accent: string;
 };
 

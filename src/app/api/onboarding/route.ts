@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import type { Shop } from "@prisma/client";
 import { getShopForUser, requireUser, jsonError } from "@/lib/auth";
 import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
+import { isKnownCountry, isKnownCurrency } from "@/lib/locale";
 import { verifyTelegramToken } from "@/lib/telegram";
 
 // Route reads session/DB — never cache.
@@ -39,17 +40,15 @@ export async function POST(req: Request) {
     const name = String(body.business?.name ?? "").trim();
     if (name.length < 2) return jsonError("Shop name is required.");
 
-    // The subdomain IS the shop's web address (slug.shopflow.app).
-    // It must be available — if taken, the owner has to pick another name.
+    // The subdomain IS the shop's web address (slug.shopflow.app). It is picked
+    // ONCE, at shop creation, and is then locked for the owner — only a platform
+    // admin can rename a shop's subdomain later. Any requested change for an
+    // existing shop is ignored here.
     let slug: string | null = null;
-    const requested = slugifySubdomain(String(body.subdomain ?? ""));
-    const validationError = validateSubdomain(requested);
-    if (validationError) return jsonError(validationError, 409);
     if (!shop) {
-      const clash = await db.shop.findUnique({ where: { slug: requested } });
-      if (clash) return jsonError(`"${requested}" is already taken — choose another name.`, 409);
-      slug = requested;
-    } else if (requested !== shop.slug) {
+      const requested = slugifySubdomain(String(body.subdomain ?? ""));
+      const validationError = validateSubdomain(requested);
+      if (validationError) return jsonError(validationError, 409);
       const clash = await db.shop.findUnique({ where: { slug: requested } });
       if (clash) return jsonError(`"${requested}" is already taken — choose another name.`, 409);
       slug = requested;
@@ -63,11 +62,28 @@ export async function POST(req: Request) {
       hours: body.business?.hours ? String(body.business.hours) : null,
     };
 
+    // Business country (ISO alpha-2) + payout currency (ISO 4217) — both
+    // validated against the shared locale tables so the DB never holds garbage.
+    let country: string | null = null;
+    if (body.country) {
+      const iso = String(body.country).trim().toUpperCase();
+      if (!isKnownCountry(iso)) return jsonError("That country isn't in our list — pick one from the dropdown.");
+      country = iso;
+    }
+    let currency: string | null = null;
+    if (body.currency) {
+      const code = String(body.currency).trim().toUpperCase();
+      if (!isKnownCurrency(code)) return jsonError("That currency isn't in our list — pick one from the dropdown.");
+      currency = code;
+    }
+
     if (!shop) {
       shop = await db.shop.create({
         data: {
           ...shopData,
           slug: slug!,
+          ...(country ? { country } : {}),
+          ...(currency ? { currency } : {}),
           onboardingStep: 1,
           whatsappEnabled: false, // channels turn on when they're actually connected (step 3 / Integrations)
           telegramEnabled: false,
@@ -90,6 +106,8 @@ export async function POST(req: Request) {
         data: {
           ...shopData,
           ...(slug ? { slug } : {}),
+          ...(country ? { country } : {}),
+          ...(currency ? { currency } : {}),
           tagline: shopData.tagline ?? shop.tagline,
           about: shopData.about ?? shop.about,
           address: shopData.address ?? shop.address,
