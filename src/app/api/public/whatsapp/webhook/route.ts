@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import {
   applyStatusUpdate,
@@ -18,14 +19,28 @@ export async function GET(req: Request) {
   const token = url.searchParams.get("hub.verify_token");
   const challenge = url.searchParams.get("hub.challenge");
   if (mode === "subscribe" && token && challenge) {
-    const shopTokens = await db.shop.findMany({ where: { whatsappVerifyToken: { not: null } }, select: { whatsappVerifyToken: true } });
-    const decryptedTokens = await Promise.all(shopTokens.map((s) => decryptSecret(s.whatsappVerifyToken)));
-    const allowed = new Set([process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify", ...decryptedTokens.filter((t): t is string => Boolean(t))]);
-    if (allowed.has(token)) {
-      return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
+    // Meta aborts the subscription if we take longer than ~5s, so collect every
+    // candidate token defensively: a DB hiccup must never fail the handshake.
+    const candidates: string[] = [process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify"];
+    try {
+      const shopTokens = await db.shop.findMany({ where: { whatsappVerifyToken: { not: null } }, select: { whatsappVerifyToken: true } });
+      const decryptedTokens = await Promise.all(shopTokens.map((s) => decryptSecret(s.whatsappVerifyToken)));
+      for (const t of decryptedTokens) if (t) candidates.push(t);
+    } catch (err) {
+      console.error("[webhook] token lookup failed during handshake", err);
+    }
+    if (candidates.some((c) => safeEqual(c, token))) {
+      return new Response(challenge, { status: 200, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
     }
   }
-  return new Response("Forbidden", { status: 403 });
+  return new Response("Forbidden", { status: 403, headers: { "cache-control": "no-store" } });
+}
+
+/** Length-safe, timing-safe string comparison (both sides hex-padded). */
+function safeEqual(a: string, b: string): boolean {
+  const ha = createHash("sha256").update(a).digest();
+  const hb = createHash("sha256").update(b).digest();
+  return timingSafeEqual(ha, hb);
 }
 
 /**

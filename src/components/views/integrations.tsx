@@ -101,6 +101,36 @@ function StatusLine({ state, children }: { state: "ok" | "error"; children: Reac
   );
 }
 
+/** Runs Meta's exact webhook validation from the server — proves the handshake passes BEFORE the owner pastes anything into Meta. Green ✓ / red ✗ with the precise reason. */
+function WebhookSelfCheck({ webhookUrl }: { webhookUrl: string }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await api.get<{ ok: boolean; message: string }>(`/api/integrations/whatsapp/webhook-check?url=${encodeURIComponent(webhookUrl)}`);
+      setResult(res);
+    } catch (err) {
+      setResult({ ok: false, message: err instanceof ApiError ? err.message : "✗ The check could not run — try again in a moment." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!webhookUrl.startsWith("http")) return null;
+  return (
+    <div className="space-y-2">
+      <Button variant="outline" className="w-full" onClick={run} disabled={busy}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+        {busy ? "Running Meta's validation…" : "Validate webhook — the exact check Meta runs"}
+      </Button>
+      {result && <StatusLine state={result.ok ? "ok" : "error"}>{result.message}</StatusLine>}
+    </div>
+  );
+}
+
 /** One credential/requirement row — green tick when present, red cross when missing. */
 function HealthRow({ ok, label, hint }: { ok: boolean; label: string; hint?: string }) {
   return (
@@ -294,7 +324,7 @@ function WhatsAppWizard({
               </DialogTitle>
               <DialogDescription className="text-sm leading-relaxed">
                 To receive customer messages, add this webhook in your Meta app → WhatsApp → Configuration, then subscribe to the
-                <strong> messages</strong> field.
+                <strong> messages</strong> field. Keep ShopFlow open on this public address while you press <strong>Verify and save</strong> — Meta must reach it within seconds.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-4 space-y-2.5">
@@ -332,6 +362,7 @@ function WhatsAppWizard({
                   </div>
                 </div>
               ))}
+              <WebhookSelfCheck webhookUrl={webhookUrl} />
               <p className="rounded-xl bg-secondary px-4 py-3 text-xs leading-relaxed text-secondary-foreground">
                 Tip: the webhook starts receiving events as soon as Meta's check passes (ShopFlow answers the handshake automatically).
                 Customers who message you first can be replied to freely for 24 hours — first contact needs an approved template.
@@ -731,8 +762,10 @@ export function IntegrationsView() {
             <div className="space-y-2">
               <label className="text-xs font-semibold">One-time setup in Meta — App Dashboard → WhatsApp → Configuration</label>
               <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-muted-foreground">
-                <li>Paste the <strong className="text-foreground">Callback URL</strong> and <strong className="text-foreground">Verify token</strong> below, then press Verify and save.</li>
+                <li>Press <strong className="text-foreground">Validate webhook</strong> below — it runs the exact check Meta performs, so you know it will pass.</li>
+                <li>Paste the <strong className="text-foreground">Callback URL</strong> and <strong className="text-foreground">Verify token</strong> below into Meta, then press Verify and save.</li>
                 <li>Under <strong className="text-foreground">Webhook fields</strong>, subscribe to <span className="font-mono text-[11px]">messages</span>.</li>
+                <li>While your Meta app is in <strong className="text-foreground">Development mode</strong>, add each test customer's number under WhatsApp → API Setup → <strong className="text-foreground">To</strong> — otherwise replies fail with #131030. Switching the app to Live removes that limit.</li>
                 <li>Send your number a WhatsApp message — it appears in the inbox below and the agent replies.</li>
               </ol>
               <div className="flex items-center gap-2 rounded-xl border bg-background px-3 py-2.5">
@@ -747,6 +780,7 @@ export function IntegrationsView() {
                   <Copy className="size-3.5" />
                 </Button>
               </div>
+              <WebhookSelfCheck webhookUrl={data.whatsapp.webhookUrl!} />
             </div>
           )}
 
