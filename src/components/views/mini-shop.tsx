@@ -571,7 +571,7 @@ function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }:
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" className="mx-auto flex h-[88vh] flex-col rounded-t-3xl p-0 sm:bottom-4 sm:right-auto sm:left-1/2 sm:top-16 sm:h-[82vh] sm:w-[420px] sm:-translate-x-1/2 sm:rounded-3xl">
+      <SheetContent side="bottom" hideClose className="mx-auto flex h-[88vh] flex-col rounded-t-3xl p-0 sm:bottom-4 sm:right-auto sm:left-1/2 sm:top-16 sm:h-[82vh] sm:w-[420px] sm:-translate-x-1/2 sm:rounded-3xl">
         <SheetHeader className="flex-row items-center gap-3 space-y-0 border-b p-4" style={{ background: accent }}>
           {logoUrl ? (
              
