@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { BackButton } from "@/components/ui/back-button";
 import { Badge } from "@/components/ui/badge";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ThemeToggle, UserCard } from "@/components/views/app-shell";
+import { Wordmark } from "@/components/brand";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { api, money, timeAgo } from "@/lib/client";
 import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
@@ -15,7 +17,7 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, Loader2, LockKeyhole, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X,
+  Activity, AppWindow, Bot, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X,
 } from "lucide-react";
 
 type Overview = {
@@ -37,10 +39,22 @@ type AdminShop = {
 
 const MODEL_PRESETS = ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash", "glm-4-32b-0414-128k"];
 
+/** Admin sections — rendered as a side nav (desktop) / slide-in menu (mobile). */
+const ADMIN_TABS = [
+  { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "users", label: "Users", icon: Users },
+  { key: "shops", label: "Shops", icon: Store },
+  { key: "ai", label: "AI model", icon: Bot },
+  { key: "meta", label: "Meta app", icon: AppWindow },
+  { key: "events", label: "Events", icon: Activity },
+];
+
 export function AdminView() {
-  const { user, loading } = useSession();
+  const { user, shop, loading } = useSession();
   const [denied, setDenied] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [tab, setTab] = useState("overview");
+  const [mobileMore, setMobileMore] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -81,49 +95,104 @@ export function AdminView() {
     );
   }
 
+  const activeLabel = ADMIN_TABS.find((t) => t.key === tab)?.label ?? "Overview";
+
+  const adminNavItem = (item: (typeof ADMIN_TABS)[number], onClick?: () => void) => {
+    const active = item.key === tab;
+    return (
+      <button
+        key={item.key}
+        onClick={() => {
+          setTab(item.key);
+          onClick?.();
+        }}
+        className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+          active ? "bg-canopy text-canopy-foreground shadow-chunky" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+        }`}
+      >
+        <item.icon className={`size-[18px] shrink-0 ${active ? "" : "opacity-80"}`} />
+        <span className="flex-1 text-left">{item.label}</span>
+      </button>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b bg-sidebar">
-        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 md:px-6">
-          <div className="flex items-center gap-3">
-            <BackButton label="Back" />
-            <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
-              <ShieldCheck className="size-3" /> PLATFORM ADMIN
-            </Badge>
+    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[264px_1fr]">
+      {/* ── Desktop side nav ── */}
+      <aside className="sticky top-0 hidden h-screen flex-col border-r bg-sidebar px-4 py-5 lg:flex">
+        <button onClick={() => navigate("/admin")} className="mb-4 px-2 text-left">
+          <Wordmark size={34} />
+        </button>
+        <div className="mb-5 px-2">
+          <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
+            <ShieldCheck className="size-3" /> PLATFORM ADMIN
+          </Badge>
+        </div>
+        <nav className="flex flex-1 flex-col gap-1" aria-label="Admin sections">
+          {ADMIN_TABS.map((t) => adminNavItem(t))}
+        </nav>
+        <div className="mt-4 border-t pt-4">
+          <UserCard />
+        </div>
+      </aside>
+
+      {/* ── Main column ── */}
+      <div className="flex min-h-screen flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur md:px-8">
+          <div className="lg:hidden">
+            <Sheet open={mobileMore} onOpenChange={setMobileMore}>
+              <SheetTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="Open admin menu">
+                  <Menu className="size-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 p-4">
+                <SheetTitle className="mb-2">
+                  <Wordmark size={32} />
+                </SheetTitle>
+                <div className="mb-4">
+                  <Badge className="gap-1.5 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold text-background">
+                    <ShieldCheck className="size-3" /> PLATFORM ADMIN
+                  </Badge>
+                </div>
+                <nav className="flex flex-col gap-1">
+                  {ADMIN_TABS.map((t) => adminNavItem(t, () => setMobileMore(false)))}
+                </nav>
+                <div className="mt-4 border-t pt-4">
+                  <UserCard />
+                </div>
+              </SheetContent>
+            </Sheet>
           </div>
-          <span className="hidden truncate text-sm text-muted-foreground sm:inline">{user.email}</span>
-          <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" size="sm" className="gap-2 bg-card" onClick={load}>
-              <RefreshCw className="size-3.5" /> Refresh
-            </Button>
-            <Button variant="outline" size="sm" className="bg-card" onClick={() => navigate("/app")}>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-heading text-lg font-bold leading-tight">{activeLabel}</h1>
+            <p className="hidden truncate text-xs text-muted-foreground sm:block">Platform administration</p>
+          </div>
+          <Button variant="outline" size="sm" className="gap-2 bg-card" onClick={load}>
+            <RefreshCw className="size-3.5" />
+            <span className="max-sm:hidden">Refresh</span>
+          </Button>
+          {shop && (
+            <Button variant="outline" size="sm" className="hidden bg-card sm:inline-flex" onClick={() => navigate("/app")}>
               Owner app
             </Button>
-          </div>
-        </div>
-      </header>
+          )}
+          <ThemeToggle />
+        </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 md:px-6">
-        <Tabs defaultValue="overview">
-          <TabsList className="mb-5 flex-wrap">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="users">Users</TabsTrigger>
-            <TabsTrigger value="shops">Shops</TabsTrigger>
-            <TabsTrigger value="ai">AI model</TabsTrigger>
-            <TabsTrigger value="meta">Meta app</TabsTrigger>
-            <TabsTrigger value="events">Events</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="overview">
-            {overview && <OverviewTab data={overview} />}
-          </TabsContent>
-          <TabsContent value="users"><UsersTab /></TabsContent>
-          <TabsContent value="shops"><ShopsTab /></TabsContent>
-          <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
-          <TabsContent value="meta"><MetaTab /></TabsContent>
-          <TabsContent value="events"><EventsTab /></TabsContent>
-        </Tabs>
-      </main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8">
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsContent value="overview">
+              {overview && <OverviewTab data={overview} />}
+            </TabsContent>
+            <TabsContent value="users"><UsersTab /></TabsContent>
+            <TabsContent value="shops"><ShopsTab /></TabsContent>
+            <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
+            <TabsContent value="meta"><MetaTab /></TabsContent>
+            <TabsContent value="events"><EventsTab /></TabsContent>
+          </Tabs>
+        </main>
+      </div>
     </div>
   );
 }

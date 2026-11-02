@@ -6,6 +6,7 @@ import { BackButton } from "@/components/ui/back-button";
 import { Badge } from "@/components/ui/badge";
 import { Wordmark, BotMascot } from "@/components/brand";
 import { ThemeToggle } from "@/components/views/app-shell";
+import { useSession } from "@/components/session";
 import { navigate } from "@/lib/router";
 import {
   ArrowRight, AppWindow, BookOpen, Bot, CheckCircle2, ClipboardList, Cookie, Globe, Handshake, Inbox,
@@ -35,6 +36,10 @@ const SECTIONS: Section[] = [
 
 export function DocsView() {
   const [active, setActive] = useState("overview");
+  const { user, shop } = useSession();
+  // Signed-in readers go back to their app, not the marketing page.
+  const home = user?.role === "admin" ? "/admin" : shop ? "/app" : user ? "/onboarding" : "/auth";
+  const homeLabel = user?.role === "admin" ? "Open admin console" : shop ? "Open your dashboard" : user ? "Finish setting up" : "Build your shop";
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -59,7 +64,7 @@ export function DocsView() {
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:gap-3 md:px-6">
-          <BackButton to="/" label="Back to home" />
+          {!user && <BackButton to="/" label="Back to home" />}
           <button onClick={() => navigate("/")}>
             <Wordmark size={34} />
           </button>
@@ -68,9 +73,9 @@ export function DocsView() {
           </Badge>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
-            <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
-              <span className="max-sm:hidden">Build your shop</span>
-              <span className="sm:hidden">Build</span>
+            <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate(user ? home : "/auth")}>
+              <span className="max-sm:hidden">{user ? homeLabel : "Build your shop"}</span>
+              <span className="sm:hidden">{user ? "Open" : "Build"}</span>
             </Button>
           </div>
         </div>
@@ -453,8 +458,8 @@ export function DocsView() {
             <P>No. Chat happens in their existing WhatsApp/Telegram; the mini shop is just a web page. Installing the PWA is
               optional convenience.</P>
             <div className="flex flex-wrap gap-3 pt-4">
-              <Button size="lg" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
-                Start building <ArrowRight className="size-4" />
+              <Button size="lg" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate(user ? home : "/auth")}>
+                {user ? homeLabel : "Start building"} <ArrowRight className="size-4" />
               </Button>
               <Button size="lg" variant="outline" className="bg-card" onClick={() => navigate("/s/marigold-market")}>
                 Peek at the demo shop
@@ -467,7 +472,7 @@ export function DocsView() {
       <footer className="mt-auto border-t bg-sidebar">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 md:flex-row md:px-6">
           <p className="text-xs text-muted-foreground">ShopFlow documentation · market stall meets control room</p>
-          <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => navigate("/")}>
+          <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => navigate(user ? home : "/")}>
             ← Back to shopflow
           </button>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BackButton } from "@/components/ui/back-button";
 import { Input } from "@/components/ui/input";
@@ -14,8 +14,16 @@ import { toast } from "sonner";
 import { Loader2, Mail, Sparkles } from "lucide-react";
 
 export function AuthView() {
-  const { setSession, refresh } = useSession();
+  const { setSession, refresh, user, shop, loading } = useSession();
   const [busy, setBusy] = useState<string | null>(null);
+
+  // Signed-in users never see the sign-in page — send them straight where they belong.
+  const home = user?.role === "admin" ? "/admin" : shop ? "/app" : "/onboarding";
+  const redirecting = !!user && (user.role === "admin" || !!shop);
+
+  useEffect(() => {
+    if (!loading && redirecting) navigate(home);
+  }, [loading, redirecting, home]);
 
   async function finish(provider: string) {
     await refresh();
@@ -66,6 +74,14 @@ export function AuthView() {
     } finally {
       setBusy(null);
     }
+  }
+
+  if (redirecting) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-background">
+        <Loader2 className="size-6 animate-spin text-muted-foreground" />
+      </div>
+    );
   }
 
   return (

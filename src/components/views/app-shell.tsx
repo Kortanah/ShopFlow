@@ -5,7 +5,6 @@ import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { BackButton } from "@/components/ui/back-button";
 import { Wordmark, LogoMark } from "@/components/brand";
 import { useSession } from "@/components/session";
 import { api } from "@/lib/client";
@@ -172,11 +171,6 @@ export function AppShell({ route }: { route: string }) {
               </SheetContent>
             </Sheet>
           </div>
-          {sub !== "" && (
-            <div className="lg:hidden">
-              <BackButton to="/app" label="Back to dashboard" />
-            </div>
-          )}
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-heading text-lg font-bold leading-tight">{activeItem.label}</h1>
             <p className="hidden truncate text-xs text-muted-foreground sm:block">
@@ -234,7 +228,7 @@ function PageView({ sub, dash, refreshDash }: { sub: string; dash: DashboardData
   }
 }
 
-function UserCard() {
+export function UserCard() {
   const { user, setSession } = useSession();
   if (!user) return null;
   return (

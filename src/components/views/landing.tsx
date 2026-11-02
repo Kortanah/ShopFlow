@@ -4,11 +4,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Wordmark, LogoMark, IlloBuildShop, IlloConnectChat, IlloAgentReply, BotMascot } from "@/components/brand";
 import { ThemeToggle } from "@/components/views/app-shell";
+import { useSession } from "@/components/session";
 import { navigate } from "@/lib/router";
 import { useState } from "react";
 import { ArrowRight, MessageCircle, MousePointerClick, ShieldCheck, Sparkles, Store, Workflow, Zap } from "lucide-react";
 
 export function LandingView() {
+  const { user, shop } = useSession();
+  // Where a signed-in visitor belongs — admins have no shop, owners without one are mid-onboarding.
+  const home = user?.role === "admin" ? "/admin" : shop ? "/app" : user ? "/onboarding" : "/auth";
+  const homeLabel = user?.role === "admin" ? "Open admin console" : shop ? "Open your dashboard" : user ? "Finish setting up" : "Sign in";
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       {/* Header */}
@@ -26,9 +32,23 @@ export function LandingView() {
             <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={() => navigate("/s/marigold-market?from=landing")}>
               Demo shop
             </Button>
-            <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
-              Sign in
-            </Button>
+            {user ? (
+              <Button
+                size="sm"
+                className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90"
+                onClick={() => navigate(home)}
+                title={user.email}
+              >
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-canopy-foreground/25 text-[11px] font-bold uppercase">
+                  {(user.name ?? user.email).slice(0, 1)}
+                </span>
+                <span className="max-w-28 truncate sm:max-w-44">{user.name ?? user.email}</span>
+              </Button>
+            ) : (
+              <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/auth")}>
+                Sign in
+              </Button>
+            )}
           </div>
         </div>
       </header>
@@ -51,8 +71,8 @@ export function LandingView() {
                 stock, takes orders — and hands the conversation to you the moment it matters.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
-                <Button size="lg" className="gap-2 bg-canopy text-canopy-foreground shadow-chunky hover:bg-canopy/90" onClick={() => navigate("/auth")}>
-                  Build your shop <ArrowRight className="size-4" />
+                <Button size="lg" className="gap-2 bg-canopy text-canopy-foreground shadow-chunky hover:bg-canopy/90" onClick={() => navigate(home)}>
+                  {user ? homeLabel : "Build your shop"} <ArrowRight className="size-4" />
                 </Button>
                 <Button size="lg" variant="outline" className="gap-2 bg-card shadow-chunky" onClick={() => navigate("/s/marigold-market?from=landing")}>
                   <Store className="size-4" /> Peek at a live mini shop
@@ -191,8 +211,8 @@ export function LandingView() {
               <p className="mx-auto mt-3 max-w-xl text-canopy-foreground/85">
                 Set up in 3 steps: business info, first products, WhatsApp number. The first coffee is on the agent.
               </p>
-              <Button size="lg" className="mt-7 gap-2 bg-marigold text-marigold-foreground shadow-chunky hover:bg-marigold/90" onClick={() => navigate("/auth")}>
-                Start free with ShopFlow <ArrowRight className="size-4" />
+              <Button size="lg" className="mt-7 gap-2 bg-marigold text-marigold-foreground shadow-chunky hover:bg-marigold/90" onClick={() => navigate(home)}>
+                {user ? "Open ShopFlow" : "Start free with ShopFlow"} <ArrowRight className="size-4" />
               </Button>
               <p className="mt-4 text-xs text-canopy-foreground/70">Sandbox demo · WhatsApp traffic runs through a built-in simulator with the same durable pipeline.</p>
             </div>
@@ -211,7 +231,7 @@ export function LandingView() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-5 text-sm text-muted-foreground">
-            <button className="hover:text-foreground" onClick={() => navigate("/auth")}>Sign in</button>
+            <button className="hover:text-foreground" onClick={() => navigate(user ? home : "/auth")}>{user ? homeLabel : "Sign in"}</button>
             <button className="hover:text-foreground" onClick={() => navigate("/docs")}>Documentation</button>
             <button className="hover:text-foreground" onClick={() => navigate("/s/marigold-market?from=landing")}>Demo shop</button>
             <span>Demo build · {new Date().getFullYear()}</span>
