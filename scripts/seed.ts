@@ -5,6 +5,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { createHash } from "crypto";
+import { encryptSecret } from "../src/lib/crypto";
 
 const prisma = new PrismaClient();
 
@@ -72,7 +73,7 @@ async function main() {
       whatsappStatus: "connected",
       telegramBotUsername: "MarigoldHelpBot",
       telegramBotToken: null, // sandbox: simulated delivery until a real BotFather token is set
-      telegramWebhookSecret: "sf-demo-secret-marigold",
+      telegramWebhookSecret: await encryptSecret("sf-demo-secret-marigold"), // vault: encrypted at rest
       telegramStatus: "connected",
       published: true,
       onboardingStep: 3,

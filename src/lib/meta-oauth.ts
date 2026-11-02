@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { decryptSecret } from "@/lib/crypto";
 
 /**
  * Meta platform app configuration + OAuth (Facebook Login for Business) helpers
@@ -6,7 +7,8 @@ import { db } from "@/lib/db";
  *
  * The platform admin configures the Meta app once (admin panel → Meta app):
  *  - appId      — the Meta app id (App settings → Basic)
- *  - appSecret  — the app secret (used server-side only, never sent to browsers)
+ *  - appSecret  — the app secret (stored AES-256-GCM encrypted, used server-side
+ *                 only, never sent to browsers)
  *  - configId   — the Facebook Login for Business configuration id that enables
  *                 WhatsApp Embedded Signup for shop owners.
  *
@@ -21,7 +23,7 @@ export async function getMetaAppConfig(): Promise<MetaAppConfig | null> {
   const row = await db.systemSetting.findUnique({ where: { key: "meta" } });
   const fromDb = row ? (JSON.parse(row.value) as Partial<MetaAppConfig>) : null;
   const appId = fromDb?.appId?.trim() || process.env.META_APP_ID?.trim() || "";
-  const appSecret = fromDb?.appSecret?.trim() || process.env.META_APP_SECRET?.trim() || "";
+  const appSecret = (await decryptSecret(fromDb?.appSecret ?? null))?.trim() || process.env.META_APP_SECRET?.trim() || "";
   const configId = fromDb?.configId?.trim() || process.env.META_CONFIG_ID?.trim() || "";
   if (!appId || !appSecret || !configId) return null;
   return { appId, appSecret, configId };

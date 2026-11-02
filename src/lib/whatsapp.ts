@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
 import { runAgent } from "@/lib/agent";
 import { sendTelegramMessage } from "@/lib/telegram";
+import { decryptSecret } from "@/lib/crypto";
 
 // ── Signature verification (Meta X-Hub-Signature-256) ───────────────────────
 
@@ -144,10 +145,13 @@ export async function sendOutbound(opts: {
 
   if ((channel === "telegram" || channel === "whatsapp") && conversation && !conversation.simulated) {
     const shop = await db.shop.findUnique({ where: { id: opts.shopId } });
+    // vault: stored credentials are encrypted at rest — decrypt for delivery, never log them
+    const telegramToken = await decryptSecret(shop?.telegramBotToken ?? null);
+    const waToken = await decryptSecret(shop?.waAccessToken ?? null);
     if (channel === "telegram") {
       const chatId = conversation.customerPhone.startsWith("tg:") ? conversation.customerPhone.replace("tg:@", "@").replace("tg:", "") : conversation.customerPhone;
       const sent = await sendTelegramMessage({
-        botToken: shop?.telegramBotToken ?? null,
+        botToken: telegramToken,
         chatId,
         text: opts.body,
       });
@@ -163,10 +167,10 @@ export async function sendOutbound(opts: {
         deliveryMeta.error = sent.error;
       }
       // provider === "simulated" (no token) → sandbox delivery states below
-    } else if (shop?.waAccessToken && shop?.waPhoneNumberId) {
+    } else if (waToken && shop?.waPhoneNumberId) {
       // Real Meta Cloud API delivery for webhook conversations (24h service window).
       const sent = await sendWhatsAppText({
-        accessToken: shop.waAccessToken,
+        accessToken: waToken,
         phoneNumberId: shop.waPhoneNumberId,
         to: conversation.customerPhone,
         text: opts.body,

@@ -5,6 +5,7 @@ import { getShopForUser, requireUser, jsonError } from "@/lib/auth";
 import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
 import { isKnownCountry, isKnownCurrency } from "@/lib/locale";
 import { verifyTelegramToken } from "@/lib/telegram";
+import { encryptSecret } from "@/lib/crypto";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -164,9 +165,9 @@ export async function POST(req: Request) {
       if (!/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(tgToken)) return jsonError("The Telegram bot token should look like 123456789:AAH… (from @BotFather).");
       const v = await verifyTelegramToken(tgToken);
       if (!v.ok) return jsonError(`Telegram rejected this token — ${v.error}`);
-      tgData.telegramBotToken = tgToken;
+      tgData.telegramBotToken = await encryptSecret(tgToken); // vault: encrypted at rest
       tgData.telegramBotUsername = v.bot.username; // authoritative — straight from Telegram
-      tgData.telegramWebhookSecret = `sf-${randomUUID().replace(/-/g, "")}`;
+      tgData.telegramWebhookSecret = await encryptSecret(`sf-${randomUUID().replace(/-/g, "")}`);
       tgData.telegramStatus = "connected";
       tgData.telegramEnabled = true;
     }

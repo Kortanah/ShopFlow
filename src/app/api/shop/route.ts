@@ -5,6 +5,7 @@ import { verifyTelegramToken, setTelegramWebhook, deleteTelegramWebhook } from "
 import { verifyWhatsAppCredentials } from "@/lib/whatsapp";
 import { isKnownCountry, isKnownCurrency } from "@/lib/locale";
 import { publicOrigin } from "@/lib/origin";
+import { encryptSecret, decryptSecret, reEncryptSecret } from "@/lib/crypto";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -23,8 +24,9 @@ export async function GET() {
     },
   });
   if (!shop) return jsonError("Shop not found.", 404);
-  const { telegramBotToken: _t, telegramWebhookSecret: _s, ...safeShop } = shop;
-  return Response.json({ shop: { ...safeShop, telegramTokenSet: Boolean(_t) } });
+  // Secrets never leave the server — clients get is-set flags instead.
+  const { telegramBotToken: _t, telegramWebhookSecret: _s, waAccessToken: _at, waAppSecret: _as, whatsappVerifyToken: _vt, ...safeShop } = shop;
+  return Response.json({ shop: { ...safeShop, telegramTokenSet: Boolean(_t), whatsappTokenSet: Boolean(_at), waAppSecretSet: Boolean(_as), verifyTokenSet: Boolean(_vt) } });
 }
 
 export async function PATCH(req: Request) {
@@ -76,14 +78,16 @@ export async function PATCH(req: Request) {
     const v = await verifyWhatsAppCredentials({ accessToken, phoneNumberId });
     if (!v.ok) return jsonError(v.error);
     const current = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { whatsappVerifyToken: true } });
-    data.waAccessToken = accessToken;
+    data.waAccessToken = await encryptSecret(accessToken); // vault: encrypted at rest
     data.waPhoneNumberId = v.phoneNumberId;
     if (wabaId) data.waBusinessAccountId = wabaId;
-    if (appSecret) data.waAppSecret = appSecret;
+    if (appSecret) data.waAppSecret = await encryptSecret(appSecret);
     if (v.displayPhone) data.whatsappNumber = v.displayPhone;
     data.whatsappStatus = "connected";
     data.whatsappEnabled = true;
-    data.whatsappVerifyToken = current?.whatsappVerifyToken || `sf-${randomUUID().replace(/-/g, "")}`;
+    data.whatsappVerifyToken = current?.whatsappVerifyToken
+      ? await reEncryptSecret(current.whatsappVerifyToken) // legacy plaintext gets upgraded on touch
+      : await encryptSecret(`sf-${randomUUID().replace(/-/g, "")}`);
   }
 
   if (body.action === "disconnect_whatsapp") {
@@ -101,30 +105,31 @@ export async function PATCH(req: Request) {
     // real validation against Telegram's API before anything is saved
     const v = await verifyTelegramToken(token);
     if (!v.ok) return jsonError(`Telegram rejected this token — ${v.error}`);
-    const secret = `sf-${randomUUID().replace(/-/g, "")}`;
-    data.telegramBotToken = token;
+    const webhookSecretPlain = `sf-${randomUUID().replace(/-/g, "")}`;
+    data.telegramBotToken = await encryptSecret(token); // vault: encrypted at rest
     data.telegramBotUsername = v.bot.username; // authoritative — straight from Telegram
-    data.telegramWebhookSecret = secret;
+    data.telegramWebhookSecret = await encryptSecret(webhookSecretPlain);
     data.telegramStatus = "connected";
     data.telegramEnabled = true;
 
     // register the receiver webhook when this deployment is publicly reachable
     const origin = publicOrigin(req);
     const webhook = origin
-      ? await setTelegramWebhook(token, `${origin}/api/public/telegram/webhook`, secret)
+      ? await setTelegramWebhook(token, `${origin}/api/public/telegram/webhook`, webhookSecretPlain)
       : { ok: false, note: "This app isn't on a public HTTPS address yet, so the webhook wasn't registered. Open the app on its public domain and reconnect, or set it manually with @BotFather → /setwebhook." };
 
     const shop = await db.shop.update({ where: { id: ctx.shop.id }, data, include: { products: { orderBy: { sortOrder: "asc" } } } });
-    const { telegramBotToken: _t, telegramWebhookSecret: _s, ...safeShop } = shop;
+    const { telegramBotToken: _t, telegramWebhookSecret: _s, waAccessToken: _at, waAppSecret: _as, whatsappVerifyToken: _vt, ...safeShop } = shop;
     return Response.json({
-      shop: { ...safeShop, telegramTokenSet: Boolean(_t) },
+      shop: { ...safeShop, telegramTokenSet: Boolean(_t), whatsappTokenSet: Boolean(_at), waAppSecretSet: Boolean(_as), verifyTokenSet: Boolean(_vt) },
       telegram: { botName: v.bot.firstName, botUsername: v.bot.username, webhookSet: webhook.ok, webhookNote: webhook.note },
     });
   }
 
   if (body.action === "disconnect_telegram") {
     const current = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { telegramBotToken: true } });
-    if (current?.telegramBotToken) await deleteTelegramWebhook(current.telegramBotToken);
+    const storedToken = await decryptSecret(current?.telegramBotToken ?? null);
+    if (storedToken) await deleteTelegramWebhook(storedToken);
     data.telegramStatus = "disconnected";
     data.telegramBotToken = null;
     data.telegramWebhookSecret = "";
@@ -157,6 +162,6 @@ export async function PATCH(req: Request) {
   }
 
   const shop = await db.shop.update({ where: { id: ctx.shop.id }, data, include: { products: { orderBy: { sortOrder: "asc" } } } });
-  const { telegramBotToken: _t, telegramWebhookSecret: _s, ...safeShop } = shop;
-  return Response.json({ shop: { ...safeShop, telegramTokenSet: Boolean(_t) } });
+  const { telegramBotToken: _t, telegramWebhookSecret: _s, waAccessToken: _at, waAppSecret: _as, whatsappVerifyToken: _vt, ...safeShop } = shop;
+  return Response.json({ shop: { ...safeShop, telegramTokenSet: Boolean(_t), whatsappTokenSet: Boolean(_at), waAppSecretSet: Boolean(_as), verifyTokenSet: Boolean(_vt) } });
 }

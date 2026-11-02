@@ -13,6 +13,7 @@ import {
   subscribeWaba,
 } from "@/lib/meta-oauth";
 import { publicOrigin } from "@/lib/origin";
+import { encryptSecret, reEncryptSecret } from "@/lib/crypto";
 
 // OAuth callback — never cache.
 export const dynamic = "force-dynamic";
@@ -71,18 +72,20 @@ export async function GET(req: Request) {
     displayPhone = String(nums.numbers[0].display_phone_number ?? "");
   }
 
-  // 3. connect the shop (same fields the guided setup writes)
+  // 3. connect the shop (same fields the guided setup writes) — tokens encrypted at rest
   const current = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { whatsappVerifyToken: true } });
   await db.shop.update({
     where: { id: ctx.shop.id },
     data: {
-      waAccessToken: token,
+      waAccessToken: await encryptSecret(token),
       waPhoneNumberId: phoneNumberId,
       waBusinessAccountId: waba.wabaId,
       whatsappNumber: displayPhone || undefined,
       whatsappStatus: "connected",
       whatsappEnabled: true,
-      whatsappVerifyToken: current?.whatsappVerifyToken || `sf-${randomUUID().replace(/-/g, "")}`,
+      whatsappVerifyToken: current?.whatsappVerifyToken
+        ? await reEncryptSecret(current.whatsappVerifyToken)
+        : await encryptSecret(`sf-${randomUUID().replace(/-/g, "")}`),
     },
   });
 

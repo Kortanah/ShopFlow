@@ -5,6 +5,7 @@ import {
   processInbound,
   verifyWebhookSignature,
 } from "@/lib/whatsapp";
+import { decryptSecret } from "@/lib/crypto";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -17,7 +18,8 @@ export async function GET(req: Request) {
   const challenge = url.searchParams.get("hub.challenge");
   if (mode === "subscribe" && token && challenge) {
     const shopTokens = await db.shop.findMany({ where: { whatsappVerifyToken: { not: null } }, select: { whatsappVerifyToken: true } });
-    const allowed = new Set([process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify", ...shopTokens.map((s) => s.whatsappVerifyToken as string)]);
+    const decryptedTokens = await Promise.all(shopTokens.map((s) => decryptSecret(s.whatsappVerifyToken)));
+    const allowed = new Set([process.env.WHATSAPP_VERIFY_TOKEN || "shopflow-verify", ...decryptedTokens.filter((t): t is string => Boolean(t))]);
     if (allowed.has(token)) {
       return new Response(challenge, { status: 200, headers: { "content-type": "text/plain" } });
     }
@@ -41,9 +43,10 @@ export async function POST(req: Request) {
   }
 
   // Resolve the shop first so its own app secret can verify the signature
-  // (each connected shop brings its own Meta app / credentials).
+  // (each connected shop brings its own Meta app / credentials — stored encrypted).
   const shop = await findShopForInbound(payload);
-  if (!verifyWebhookSignature(raw, signature, shop?.waAppSecret ?? null)) {
+  const appSecret = await decryptSecret(shop?.waAppSecret ?? null);
+  if (!verifyWebhookSignature(raw, signature, appSecret)) {
     return new Response("Invalid signature", { status: 401 });
   }
 

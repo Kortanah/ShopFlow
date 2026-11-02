@@ -15,7 +15,7 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, Loader2, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, Users, X,
+  Activity, AppWindow, Bot, Loader2, LockKeyhole, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X,
 } from "lucide-react";
 
 type Overview = {
@@ -567,15 +567,19 @@ function MetaTab() {
   const [configId, setConfigId] = useState("");
   const [appSecret, setAppSecret] = useState("");
   const [status, setStatus] = useState<{ secretSet: boolean; secretMask: string; ready: boolean } | null>(null);
+  const [vault, setVault] = useState<{ keyFromEnv: boolean; algorithm: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api
-      .get<{ meta: { appId: string; configId: string; secretSet: boolean; secretMask: string; ready: boolean } }>("/api/admin/settings")
+      .get<{ meta: { appId: string; configId: string; secretSet: boolean; secretMask: string; ready: boolean }; vault?: { keyFromEnv: boolean; algorithm: string } }>(
+        "/api/admin/settings"
+      )
       .then((s) => {
         setAppId(s.meta.appId ?? "");
         setConfigId(s.meta.configId ?? "");
         setStatus({ secretSet: s.meta.secretSet, secretMask: s.meta.secretMask, ready: s.meta.ready });
+        if (s.vault) setVault(s.vault);
       })
       .catch(() => toast.error("Could not load the Meta app settings"));
   }, []);
@@ -615,6 +619,25 @@ function MetaTab() {
         </Badge>
       )}
 
+      {/* Secret vault status — everything stored through the admin panel is encrypted at rest */}
+      <div className="rounded-2xl border bg-background p-3.5">
+        <p className="flex items-center gap-2 text-sm font-bold">
+          <LockKeyhole className="size-4 text-canopy" /> Secret vault · {vault?.algorithm ?? "AES-256-GCM"}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Every key, token and secret saved here (Meta app secret, access tokens, Telegram bot tokens, webhook secrets) is
+          encrypted at rest with authenticated encryption before it touches the database, and is never returned to any
+          browser — only a masked preview. {vault && !vault.keyFromEnv
+            ? "The data key currently comes from the development fallback — set the SHOPFLOW_ENCRYPTION_KEY environment variable on your deployment and re-save your secrets to rotate."
+            : "The data key is derived from your deployment's SHOPFLOW_ENCRYPTION_KEY, never stored in the database."}
+        </p>
+        {vault && !vault.keyFromEnv && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-marigold-foreground">
+            <TriangleAlert className="size-3.5" /> Development key in use
+          </p>
+        )}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">App ID</p>
@@ -635,7 +658,10 @@ function MetaTab() {
           placeholder={status?.secretSet ? `saved (${status.secretMask}) — leave blank to keep` : "Paste from App settings → Basic"}
           className="font-mono"
         />
-        <p className="text-xs text-muted-foreground">Stored server-side only — used to exchange authorization codes and verify webhook signatures. Never sent to browsers.</p>
+        <p className="text-xs text-muted-foreground">
+          Encrypted at rest ({vault?.algorithm ?? "AES-256-GCM"}) and used server-side only — to exchange authorization
+          codes and verify webhook signatures. Never sent to browsers. {status?.secretSet ? `Saved: ${status.secretMask}` : ""}
+        </p>
       </div>
 
       <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || !appId.trim() || !configId.trim()}>

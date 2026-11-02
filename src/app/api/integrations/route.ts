@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
 import { simulateInbound, simulateTelegramInbound } from "@/lib/whatsapp";
 import { publicOrigin } from "@/lib/origin";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -13,10 +14,12 @@ export async function GET(req: Request) {
   const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, include: { sheets: { include: { _count: { select: { rows: true } } } } } });
   if (!shop) return jsonError("Shop not found.", 404);
 
-  // the owner-facing verify token for Meta's webhook handshake (generated once)
-  const verifyToken = shop.whatsappVerifyToken || `sf-${randomUUID().replace(/-/g, "")}`;
-  if (!shop.whatsappVerifyToken) {
-    await db.shop.update({ where: { id: shop.id }, data: { whatsappVerifyToken: verifyToken } }).catch(() => {});
+  // the owner-facing verify token for Meta's webhook handshake (generated once,
+  // stored encrypted — decrypted here only for the owner's own webhook setup)
+  let verifyToken = await decryptSecret(shop.whatsappVerifyToken);
+  if (!verifyToken) {
+    verifyToken = `sf-${randomUUID().replace(/-/g, "")}`;
+    await db.shop.update({ where: { id: shop.id }, data: { whatsappVerifyToken: await encryptSecret(verifyToken) } }).catch(() => {});
   }
 
   const origin = publicOrigin(req);

@@ -1,32 +1,33 @@
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/auth";
 import { FALLBACK_AI_SETTINGS } from "@/lib/agent";
+import { encryptSecret, decryptSecret, maskSecret, vaultStatus } from "@/lib/crypto";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
-
-function maskSecret(secret: string) {
-  return secret.length > 6 ? `••••${secret.slice(-4)}` : "••••";
-}
 
 /** Platform settings — AI model configuration + Meta app (WhatsApp Embedded Signup). */
 export async function GET() {
   const admin = await requireAdmin();
   if (!admin) return jsonError("Not found.", 404);
-  const [aiRow, metaRow] = await Promise.all([
+  const [aiRow, metaRow, vault] = await Promise.all([
     db.systemSetting.findUnique({ where: { key: "ai" } }),
     db.systemSetting.findUnique({ where: { key: "meta" } }),
+    vaultStatus(),
   ]);
   const meta = metaRow ? (JSON.parse(metaRow.value) as { appId?: string; appSecret?: string; configId?: string }) : {};
+  // vault: the stored app secret is ciphertext — decrypt before masking so the mask matches the real secret
+  const plainSecret = (await decryptSecret(meta.appSecret ?? null)) || process.env.META_APP_SECRET || "";
   return Response.json({
     ai: aiRow ? JSON.parse(aiRow.value) : FALLBACK_AI_SETTINGS,
     meta: {
       appId: meta.appId ?? "",
       configId: meta.configId ?? "",
       secretSet: Boolean(meta.appSecret || process.env.META_APP_SECRET),
-      secretMask: maskSecret(meta.appSecret || process.env.META_APP_SECRET || ""),
+      secretMask: plainSecret ? maskSecret(plainSecret) : "••••",
       ready: Boolean((meta.appId || process.env.META_APP_ID) && (meta.appSecret || process.env.META_APP_SECRET) && (meta.configId || process.env.META_CONFIG_ID)),
     },
+    vault,
   });
 }
 
@@ -63,9 +64,11 @@ export async function PUT(req: Request) {
     const current = await db.systemSetting.findUnique({ where: { key: "meta" } });
     const prev = current ? (JSON.parse(current.value) as { appId?: string; appSecret?: string; configId?: string }) : {};
     const envSecret = process.env.META_APP_SECRET?.trim() || "";
-    const secret = appSecret || prev.appSecret || envSecret;
+    // prev.appSecret is stored encrypted — decrypt before treating it as the plaintext fallback
+    const prevSecret = await decryptSecret(prev.appSecret ?? null);
+    const secret = appSecret || prevSecret || envSecret;
     if (!secret) return jsonError("Paste the App secret from App settings → Basic (it's stored server-side only).");
-    const value = JSON.stringify({ appId, appSecret: secret, configId });
+    const value = JSON.stringify({ appId, appSecret: await encryptSecret(secret), configId }); // vault: AES-256-GCM at rest
     await db.systemSetting.upsert({ where: { key: "meta" }, create: { key: "meta", value }, update: { value } });
     metaSaved = { appId, configId, secretSet: true, secretMask: maskSecret(secret), ready: true };
   }

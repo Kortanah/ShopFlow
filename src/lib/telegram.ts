@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { db } from "@/lib/db";
+import { decryptSecret } from "@/lib/crypto";
 
 /**
  * Telegram channel support (Bot API).
@@ -80,7 +81,11 @@ function safeEqual(a: string, b: string) {
 export async function findShopForTelegramSecret(secretHeader: string | null) {
   if (!secretHeader) return null;
   const shops = await db.shop.findMany({ where: { telegramStatus: "connected" } });
-  return shops.find((s) => s.telegramWebhookSecret && safeEqual(s.telegramWebhookSecret, secretHeader)) ?? null;
+  for (const s of shops) {
+    const secret = await decryptSecret(s.telegramWebhookSecret); // vault: stored encrypted
+    if (secret && safeEqual(secret, secretHeader)) return s;
+  }
+  return null;
 }
 
 // ── Inbound update parsing ──────────────────────────────────────────────────
