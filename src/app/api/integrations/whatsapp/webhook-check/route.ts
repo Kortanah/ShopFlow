@@ -119,11 +119,36 @@ export async function GET(req: Request) {
       message: "✗ The server rejected the verify token (403). The Verify token pasted into Meta doesn't match this shop's token — copy it again from this page with the copy button; it must match exactly (no extra spaces).",
     });
   }
+
+  const snippet = body.replace(/\s+/g, " ").trim().slice(0, 160);
+
+  // Alibaba Cloud Function Compute with "Session Affinity" rejects every request
+  // that lacks an internal x-session-id header — Meta (and any new visitor) can
+  // never send it, so no webhook can ever validate on that host.
+  if (/session affinity|x-session-id/i.test(body)) {
+    return Response.json({
+      ok: false,
+      reason: "session-affinity",
+      status,
+      latencyMs,
+      message:
+        "✗ Your deployment platform rejected the request before it reached the app: it demands an internal 'x-session-id' header on every request (Alibaba Cloud Function Compute → Session Affinity is enabled). Meta can never send that header, so validation can never pass on this host. Fix: in the Alibaba FC console open your function → Configuration and turn Session Affinity (会话保持) OFF, then redeploy and run this check again — or host the app on a platform that accepts plain public HTTPS (Railway, Render, Fly, a VPS).",
+    });
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return Response.json({
+      ok: false,
+      reason: "backend-down",
+      status,
+      latencyMs,
+      message: `✗ The platform answered ${status} — the edge is up but the app instance behind it is not healthy (the platform said: ${snippet || "no detail"}). Restart/redeploy the app on your host until its home page loads, then run this check again.`,
+    });
+  }
   return Response.json({
     ok: false,
     reason: "http-error",
     status,
     latencyMs,
-    message: `✗ The URL answered HTTP ${status} — Meta needs a 200 with the challenge echo. If this was 502/504 the app wasn't reachable; make sure the app is running on its public address and retry.`,
+    message: `✗ The URL answered HTTP ${status} — Meta needs a 200 with the challenge echo. The host replied: ${snippet || "(no body)"}.`,
   });
 }
