@@ -144,7 +144,7 @@ export function DocsView() {
                 },
                 {
                   title: "Connect channels",
-                  body: "Enter your WhatsApp Business number (required) and optionally a Telegram bot username + token. In this sandbox the connection is simulated end-to-end — the whole pipeline runs for real, no Meta approval needed to try it.",
+                  body: "Both channels are optional. A WhatsApp Business number gives customers a working \"Order on WhatsApp\" button; a Telegram bot token (from @BotFather) is verified with Telegram in real time. Leave both empty to skip — the guided Meta Cloud API connection lives under Integrations → Connect WhatsApp.",
                 },
               ]}
             />
@@ -166,7 +166,7 @@ export function DocsView() {
             </P>
             <Bullets
               items={[
-                "You provide: a WhatsApp Business number registered in Meta Business Manager, and the app secret + verify token from your Meta app — paste them into the environment (WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN).",
+                "You provide: a WhatsApp Business number registered in Meta Business Manager. The guided connection (Integrations → Connect WhatsApp) verifies your Cloud API access token and Phone Number ID with Meta in real time, generates a per-shop verify token and shows you the exact callback URL for your Meta app's webhook configuration.",
                 "Meta approval for a new business number can take time (often 1–3 days). Plan around it.",
                 "First messages to customers who have never written to you must use an approved template; inside 24h of the customer's last message you can reply freely. This is a Meta rule, not a ShopFlow setting.",
                 "Meta forwards webhooks to exactly one endpoint per number — in v1 one deployment serves one business number.",
@@ -180,7 +180,7 @@ export function DocsView() {
               items={[
                 { title: "Open @BotFather in Telegram", body: "Send /newbot, follow the prompts and choose a display name plus a username ending in \"bot\" (e.g. MarigoldHelpBot)." },
                 { title: "Copy the token", body: "BotFather replies with a token like 123456789:AAHx…. Keep it private — whoever holds it controls the bot." },
-                { title: "Connect in ShopFlow", body: "Integrations → Telegram → paste username + token → Connect. ShopFlow generates a per-shop webhook secret and shows you the webhook URL to register with BotFather (/setwebhook) once the app is on a public domain." },
+                { title: "Connect in ShopFlow", body: "Integrations → Telegram → paste the bot token → Connect bot. ShopFlow verifies it with Telegram's API, fills in the bot's username automatically, generates a per-shop webhook secret and registers the webhook when the app is on a public domain." },
               ]}
             />
             <Callout tone="marigold" icon={<Send className="size-4" />}>
@@ -208,7 +208,7 @@ export function DocsView() {
             <Bullets
               items={[
                 "A mobile-first catalog with categories, photos, prices and live stock (sold-out items show a badge).",
-                "One-tap Order on WhatsApp / Chat on Telegram buttons — the cart is pre-written into the message text.",
+                "One-tap Order on WhatsApp / Chat on Telegram buttons — each shows only for channels you've connected and enabled; the cart is pre-written into the message text.",
                 "A built-in chat preview where visitors talk to the actual agent before committing.",
                 "A Download-as-app button (see PWA below).",
               ]}

@@ -1,0 +1,592 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useMemo, useRef, useState } from "react";
+     4→import { Button } from "@/components/ui/button";
+     5→import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+     6→import { Input } from "@/components/ui/input";
+     7→import { api, money } from "@/lib/client";
+     8→import { navigate } from "@/lib/router";
+     9→import { LogoMark } from "@/components/brand";
+    10→import { toast } from "sonner";
+    11→import { Clock, Download, MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, X } from "lucide-react";
+    12→
+    13→type PublicShop = {
+    14→  name: string;
+    15→  slug: string;
+    16→  tagline: string | null;
+    17→  about: string | null;
+    18→  address: string | null;
+    19→  hours: string | null;
+    20→  logoUrl: string | null;
+    21→  whatsappNumber: string | null;
+    22→  whatsappEnabled: boolean;
+    23→  telegramBotUsername: string | null;
+    24→  telegramEnabled: boolean;
+    25→  accent: string;
+    26→};
+    27→type PublicProduct = {
+    28→  id: string;
+    29→  name: string;
+    30→  description: string | null;
+    31→  price: number;
+    32→  imageUrl: string | null;
+    33→  category: string | null;
+    34→  inStock: boolean;
+    35→};
+    36→type ChatMsg = { id: string | number; role: string; content: string };
+    37→
+    38→const ACCENT: Record<string, string> = { marigold: "#f1a33c", canopy: "#0d5c3f", terracotta: "#a4603a" };
+    39→
+    40→export function MiniShopView({ slug }: { slug: string }) {
+    41→  const [data, setData] = useState<{ shop: PublicShop; products: PublicProduct[] } | null>(null);
+    42→  const [notFound, setNotFound] = useState(false);
+    43→  const [category, setCategory] = useState("All");
+    44→  const [cart, setCart] = useState<Record<string, number>>({});
+    45→  const [cartOpen, setCartOpen] = useState(false);
+    46→  const [chatOpen, setChatOpen] = useState(false);
+    47→  const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
+    48→  const [installHint, setInstallHint] = useState(false);
+    49→
+    50→  useEffect(() => {
+    51→    (async () => {
+    52→      try {
+    53→        const res = await api.get<{ shop: PublicShop; products: PublicProduct[] }>(`/api/public/shop/${slug}`);
+    54→        setData(res);
+    55→      } catch {
+    56→        setNotFound(true);
+    57→      }
+    58→    })();
+    59→  }, [slug]);
+    60→
+    61→  // ── PWA wiring: per-shop manifest, favicon, service worker, install prompt ──
+    62→  useEffect(() => {
+    63→    const s = data?.shop;
+    64→    if (!s) return;
+    65→    const head = document.head;
+    66→
+    67→    // manifest for this shop
+    68→    const manifestUrl = `/api/public/shop/${s.slug}/manifest`;
+    69→    let link = head.querySelector<HTMLLinkElement>("link[rel=manifest][data-sf]");
+    70→    if (!link) {
+    71→      link = document.createElement("link");
+    72→      link.rel = "manifest";
+    73→      link.setAttribute("data-sf", "1");
+    74→      head.appendChild(link);
+    75→    }
+    76→    link.href = manifestUrl;
+    77→
+    78→    // favicon uses the shop logo when present
+    79→    let icon = head.querySelector<HTMLLinkElement>("link[rel=icon][data-sf]");
+    80→    if (!icon) {
+    81→      icon = document.createElement("link");
+    82→      icon.rel = "icon";
+    83→      icon.setAttribute("data-sf", "1");
+    84→      head.appendChild(icon);
+    85→    }
+    86→    icon.href = s.logoUrl ?? "/demo/icons/icon-192.png";
+    87→
+    88→    // theme color matches the shop accent
+    89→    let meta = head.querySelector<HTMLMetaElement>("meta[name=theme-color][data-sf]");
+    90→    if (!meta) {
+    91→      meta = document.createElement("meta");
+    92→      meta.name = "theme-color";
+    93→      meta.setAttribute("data-sf", "1");
+    94→      head.appendChild(meta);
+    95→    }
+    96→    meta.content = ACCENT[s.accent] ?? ACCENT.marigold;
+    97→
+    98→    // capture the browser's install prompt
+    99→    const onPrompt = (e: Event) => {
+   100→      e.preventDefault();
+   101→      setInstallEvent(e as unknown as { prompt: () => Promise<void> });
+   102→    };
+   103→    window.addEventListener("beforeinstallprompt", onPrompt);
+   104→    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+   105→  }, [data]);
+   106→
+   107→  // service worker (offline shell) — production only; dev purges stale SWs instead
+   108→  useEffect(() => {
+   109→    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+   110→      // when an updated SW takes over a page that an older SW loaded, reload once
+   111→      // so the markup and the JS come from the same build (prevents hydration gaps)
+   112→      let refreshing = false;
+   113→      const hadController = Boolean(navigator.serviceWorker.controller);
+   114→      navigator.serviceWorker.addEventListener("controllerchange", () => {
+   115→        if (!hadController || refreshing) return;
+   116→        refreshing = true;
+   117→        window.location.reload();
+   118→      });
+   119→      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
+   120→    }
+   121→  }, []);
+   122→
+   123→  async function installApp() {
+   124→    if (installEvent) {
+   125→      try {
+   126→        await installEvent.prompt();
+   127→        const choice = await (installEvent as unknown as { userChoice: Promise<{ outcome: string }> }).userChoice;
+   128→        if (choice.outcome === "accepted") toast.success("Shop added to your home screen 🎉");
+   129→        setInstallEvent(null);
+   130→      } catch {
+   131→        setInstallHint(true);
+   132→      }
+   133→    } else {
+   134→      setInstallHint(true);
+   135→    }
+   136→  }
+   137→
+   138→  const categories = useMemo(() => ["All", ...Array.from(new Set((data?.products ?? []).map((p) => p.category ?? "Other")))], [data]);
+   139→  const products = useMemo(
+   140→    () => (data?.products ?? []).filter((p) => category === "All" || (p.category ?? "Other") === category),
+   141→    [data, category]
+   142→  );
+   143→
+   144→  const cartItems = useMemo(
+   145→    () =>
+   146→      Object.entries(cart)
+   147→        .map(([id, qty]) => ({ product: data?.products.find((p) => p.id === id) ?? null, qty }))
+   148→        .filter((x): x is { product: PublicProduct; qty: number } => x.product !== null),
+   149→    [cart, data]
+   150→  );
+   151→  const cartTotal = cartItems.reduce((s, i) => s + i.product.price * i.qty, 0);
+   152→  const cartCount = cartItems.reduce((s, i) => s + i.qty, 0);
+   153→
+   154→  const accent = ACCENT[data?.shop.accent ?? "marigold"] ?? ACCENT.marigold;
+   155→
+   156→  function waOrderLink(customText?: string) {
+   157→    const number = (data?.shop.whatsappNumber ?? "").replace(/[^0-9]/g, "");
+   158→    const text =
+   159→      customText ??
+   160→      `Hi ${data?.shop.name ?? ""}! I'd like to order:\n${cartItems
+   161→        .map((i) => `• ${i.qty}× ${i.product.name} — ${money(i.product.price * i.qty)}`)
+   162→        .join("\n")}\nTotal: ${money(cartTotal)}`;
+   163→    return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+   164→  }
+   165→
+   166→  function telegramLink() {
+   167→    const username = data?.shop.telegramBotUsername ?? "";
+   168→    return `https://t.me/${username}`;
+   169→  }
+   170→
+   171→  if (notFound) {
+   172→    return (
+   173→      <div className="grid min-h-screen place-items-center bg-background px-4">
+   174→        <div className="max-w-sm text-center">
+   175→          <LogoMark size={52} className="mx-auto" />
+   176→          <h1 className="mt-4 font-heading text-2xl font-bold">Shop not found</h1>
+   177→          <p className="mt-2 text-sm text-muted-foreground">This mini shop doesn't exist or isn't published yet.</p>
+   178→          <Button className="mt-5 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => navigate("/")}>
+   179→            What is ShopFlow?
+   180→          </Button>
+   181→        </div>
+   182→      </div>
+   183→    );
+   184→  }
+   185→
+   186→  if (!data) {
+   187→    return <div className="grid min-h-screen place-items-center bg-background"><div className="size-8 animate-pulse rounded-full bg-canopy/30" /></div>;
+   188→  }
+   189→
+   190→  const { shop } = data;
+   191→
+   192→  return (
+   193→    <div className="flex min-h-screen flex-col bg-background">
+   194→      {/* Banner */}
+   195→      <header className="relative overflow-hidden" style={{ background: accent }}>
+   196→        <div
+   197→          className="pointer-events-none absolute inset-0 opacity-20"
+   198→          style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.9) 1.4px, transparent 1.4px)", backgroundSize: "20px 20px" }}
+   199→        />
+   200→        <div className="relative mx-auto max-w-3xl px-4 py-9 text-white">
+   201→          <div className="flex items-start justify-between gap-3">
+   202→            <div>
+   203→              <p className="text-xs font-bold uppercase tracking-widest opacity-85">Mini shop</p>
+   204→              <h1 className="mt-1 font-heading text-3xl font-extrabold drop-shadow-sm">{shop.name}</h1>
+   205→              {shop.tagline && <p className="mt-1.5 text-sm opacity-90">{shop.tagline}</p>}
+   206→            </div>
+   207→            {shop.logoUrl ? (
+   208→               
+   209→              <img
+   210→                src={shop.logoUrl}
+   211→                alt={`${shop.name} logo`}
+   212→                className="size-14 shrink-0 rounded-2xl border-2 border-white/60 bg-white/20 object-cover backdrop-blur"
+   213→              />
+   214→            ) : (
+   215→              <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/20 text-2xl backdrop-blur">🛍️</span>
+   216→            )}
+   217→          </div>
+   218→          <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold">
+   219→            {shop.hours && (
+   220→              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 backdrop-blur">
+   221→                <Clock className="size-3" /> {shop.hours}
+   222→              </span>
+   223→            )}
+   224→            {shop.address && (
+   225→              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 backdrop-blur">
+   226→                <MapPin className="size-3" /> {shop.address}
+   227→              </span>
+   228→            )}
+   229→          </div>
+   230→        </div>
+   231→      </header>
+   232→
+   233→      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-32 pt-5">
+   234→        {shop.about && <p className="mb-5 rounded-2xl border-2 bg-card p-4 text-sm leading-relaxed text-muted-foreground shadow-chunky">{shop.about}</p>}
+   235→
+   236→        {/* Order channels CTA — each channel shows only when the owner enabled it */}
+   237→        {(shop.whatsappEnabled || shop.telegramEnabled) && (
+   238→          <div className="mb-6 grid gap-2.5">
+   239→            {shop.whatsappEnabled &&
+   240→              (shop.whatsappNumber ? (
+   241→                <a href={waOrderLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
+   242→                  <MessageCircle className="size-5" /> Order on WhatsApp
+   243→                </a>
+   244→              ) : (
+   245→                <p className="rounded-2xl border-2 border-dashed px-5 py-4 text-center text-sm text-muted-foreground">This shop hasn't connected WhatsApp yet.</p>
+   246→              ))}
+   247→            {shop.telegramEnabled && shop.telegramBotUsername && (
+   248→              <a href={telegramLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl border-2 bg-card px-5 py-3.5 font-heading text-sm font-bold shadow-chunky transition-transform hover:-translate-y-0.5">
+   249→                <Send className="size-4 text-sky-600" /> Chat on Telegram
+   250→              </a>
+   251→            )}
+   252→          </div>
+   253→        )}
+   254→
+   255→        {/* PWA install — "download this shop" as an app */}
+   256→        <button
+   257→          onClick={installApp}
+   258→          className="mb-6 flex w-full items-center gap-3 rounded-2xl border-2 bg-card p-3.5 text-left shadow-chunky transition-colors hover:bg-accent/40"
+   259→        >
+   260→          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-marigold/20 text-marigold-foreground">
+   261→            <Download className="size-4.5" />
+   262→          </span>
+   263→          <span className="min-w-0 flex-1">
+   264→            <span className="block text-sm font-bold">Download {shop.name} as an app</span>
+   265→            <span className="block text-xs text-muted-foreground">Installs on your phone's home screen — opens like a real shop app.</span>
+   266→          </span>
+   267→          <Download className="size-4 shrink-0 text-muted-foreground" />
+   268→        </button>
+   269→
+   270→        {/* Category chips */}
+   271→        <div className="mb-4 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+   272→          {categories.map((c) => (
+   273→            <button
+   274→              key={c}
+   275→              onClick={() => setCategory(c)}
+   276→              className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+   277→                category === c ? "text-white shadow-chunky" : "border-2 bg-card text-muted-foreground"
+   278→              }`}
+   279→              style={category === c ? { background: accent } : undefined}
+   280→            >
+   281→              {c}
+   282→            </button>
+   283→          ))}
+   284→        </div>
+   285→
+   286→        {/* Products */}
+   287→        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+   288→          {products.map((p) => (
+   289→            <article key={p.id} className="flex flex-col overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+   290→              <div className="relative aspect-square bg-secondary">
+   291→                {p.imageUrl ? (
+   292→                   
+   293→                  <img src={p.imageUrl} alt={p.name} className="size-full object-cover" loading="lazy" />
+   294→                ) : (
+   295→                  <div className="grid size-full place-items-center text-4xl">🛒</div>
+   296→                )}
+   297→                {!p.inStock && (
+   298→                  <span className="absolute inset-x-3 bottom-2.5 rounded-full bg-foreground/80 px-3 py-1.5 text-center text-[11px] font-bold text-background backdrop-blur">
+   299→                    Sold out today
+   300→                  </span>
+   301→                )}
+   302→              </div>
+   303→              <div className="flex flex-1 flex-col gap-1.5 p-3.5">
+   304→                <h3 className="text-sm font-bold leading-snug">{p.name}</h3>
+   305→                {p.description && <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{p.description}</p>}
+   306→                <div className="mt-auto flex items-center justify-between pt-1.5">
+   307→                  <span className="font-heading text-base font-bold">{money(p.price)}</span>
+   308→                  {p.inStock && (
+   309→                    <button
+   310→                      onClick={() => {
+   311→                        setCart((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + 1 }));
+   312→                        toast.success(`${p.name} added`);
+   313→                      }}
+   314→                      className="grid size-11 place-items-center rounded-full text-white shadow-chunky transition-transform active:scale-90 sm:size-9"
+   315→                      style={{ background: accent }}
+   316→                      aria-label={`Add ${p.name} to order`}
+   317→                    >
+   318→                      <Plus className="size-5 sm:size-4.5" />
+   319→                    </button>
+   320→                  )}
+   321→                </div>
+   322→              </div>
+   323→            </article>
+   324→          ))}
+   325→        </div>
+   326→        {products.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No products in this category yet.</p>}
+   327→
+   328→        {/* Chat preview entry */}
+   329→        {(shop.whatsappNumber || shop.telegramBotUsername) && (
+   330→          <button
+   331→            onClick={() => setChatOpen(true)}
+   332→            className="mt-8 flex w-full items-center gap-3 rounded-3xl border-2 bg-card p-4 text-left shadow-chunky transition-colors hover:bg-accent/40"
+   333→          >
+   334→            <span className="grid size-11 place-items-center rounded-2xl bg-canopy text-canopy-foreground">
+   335→              <MessageCircle className="size-5" />
+   336→            </span>
+   337→            <span className="flex-1">
+   338→              <span className="block text-sm font-bold">Not ready to order?</span>
+   339→              <span className="block text-xs text-muted-foreground">Try the shop's AI assistant right here — it answers like it does on WhatsApp & Telegram.</span>
+   340→            </span>
+   341→            <Send className="size-4 text-muted-foreground" />
+   342→          </button>
+   343→        )}
+   344→      </main>
+   345→
+   346→      {/* Cart bar */}
+   347→      {cartCount > 0 && (
+   348→        <div className="fixed inset-x-0 bottom-0 z-40 border-t-2 bg-card/95 p-3 backdrop-blur" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+   349→          <div className="mx-auto flex max-w-3xl items-center gap-3">
+   350→            <Button variant="outline" className="gap-2 bg-card" onClick={() => setCartOpen(true)}>
+   351→              <ShoppingBag className="size-4" /> {cartCount} item{cartCount === 1 ? "" : "s"}
+   352→            </Button>
+   353→            {shop.whatsappNumber ? (
+   354→              <a
+   355→                href={waOrderLink()}
+   356→                target="_blank"
+   357→                rel="noreferrer"
+   358→                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
+   359→              >
+   360→                <MessageCircle className="size-4" /> Order on WhatsApp · {money(cartTotal)}
+   361→              </a>
+   362→            ) : shop.telegramBotUsername ? (
+   363→              <a
+   364→                href={telegramLink()}
+   365→                target="_blank"
+   366→                rel="noreferrer"
+   367→                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3 font-heading text-sm font-bold text-canopy-foreground shadow-chunky transition-transform hover:-translate-y-0.5"
+   368→              >
+   369→                <Send className="size-4" /> Order on Telegram · {money(cartTotal)}
+   370→              </a>
+   371→            ) : (
+   372→              <Button
+   373→                className="flex-1 gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90"
+   374→                onClick={() => setCartOpen(true)}
+   375→              >
+   376→                Review order · {money(cartTotal)}
+   377→              </Button>
+   378→            )}
+   379→          </div>
+   380→        </div>
+   381→      )}
+   382→
+   383→      {/* Cart sheet */}
+   384→      <Sheet open={cartOpen} onOpenChange={setCartOpen}>
+   385→        <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
+   386→          <SheetHeader className="pb-2">
+   387→            <SheetTitle className="font-heading">Your order</SheetTitle>
+   388→          </SheetHeader>
+   389→          <div className="thin-scroll max-h-[50vh] space-y-2 overflow-y-auto">
+   390→            {cartItems.map(({ product, qty }) => (
+   391→              <div key={product.id} className="flex items-center gap-3 rounded-2xl border bg-background p-3">
+   392→                <div className="min-w-0 flex-1">
+   393→                  <p className="truncate text-sm font-bold">{product.name}</p>
+   394→                  <p className="text-xs text-muted-foreground">{money(product.price)} each</p>
+   395→                </div>
+   396→                <div className="flex items-center gap-2">
+   397→                  <button
+   398→                    className="grid size-9 place-items-center rounded-full border sm:size-7"
+   399→                    onClick={() => setCart((c) => (qty > 1 ? { ...c, [product.id]: qty - 1 } : omit(c, product.id)))}
+   400→                    aria-label="Decrease quantity"
+   401→                  >
+   402→                    <Minus className="size-3.5 sm:size-3" />
+   403→                  </button>
+   404→                  <span className="w-5 text-center text-sm font-bold">{qty}</span>
+   405→                  <button
+   406→                    className="grid size-9 place-items-center rounded-full border sm:size-7"
+   407→                    onClick={() => setCart((c) => ({ ...c, [product.id]: qty + 1 }))}
+   408→                    aria-label="Increase quantity"
+   409→                  >
+   410→                    <Plus className="size-3.5 sm:size-3" />
+   411→                  </button>
+   412→                </div>
+   413→                <p className="w-16 text-right text-sm font-bold">{money(product.price * qty)}</p>
+   414→              </div>
+   415→            ))}
+   416→          </div>
+   417→          <div className="mt-4 flex items-center justify-between border-t pt-3">
+   418→            <span className="text-sm text-muted-foreground">Total</span>
+   419→            <span className="font-heading text-xl font-bold">{money(cartTotal)}</span>
+   420→          </div>
+   421→          <div className="mt-3 grid gap-2">
+   422→            {shop.whatsappNumber && (
+   423→              <a
+   424→                href={waOrderLink()}
+   425→                target="_blank"
+   426→                rel="noreferrer"
+   427→                className="flex items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3.5 font-heading text-sm font-bold text-canopy-foreground"
+   428→              >
+   429→                <MessageCircle className="size-4" /> Send order on WhatsApp
+   430→              </a>
+   431→            )}
+   432→            <Button
+   433→              variant="secondary"
+   434→              onClick={() => {
+   435→                setCartOpen(false);
+   436→                setChatOpen(true);
+   437→              }}
+   438→            >
+   439→              Or send it in the chat preview
+   440→            </Button>
+   441→          </div>
+   442→        </SheetContent>
+   443→      </Sheet>
+   444→
+   445→      {/* Chat preview */}
+   446→      <ChatPreview open={chatOpen} onClose={() => setChatOpen(false)} slug={slug} shopName={shop.name} accent={accent} waHref={shop.whatsappNumber ? waOrderLink() : null} logoUrl={shop.logoUrl} />
+   447→
+   448→      {/* Install instructions (shown when the browser can't prompt natively) */}
+   449→      <Sheet open={installHint} onOpenChange={setInstallHint}>
+   450→        <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
+   451→          <SheetHeader className="pb-2">
+   452→            <SheetTitle className="flex items-center gap-2 font-heading">Install {shop.name} on your phone</SheetTitle>
+   453→          </SheetHeader>
+   454→          <div className="space-y-2.5 text-sm text-muted-foreground">
+   455→            <p><strong className="text-foreground">iPhone (Safari):</strong> tap the Share button <span className="inline-block rounded border px-1.5 py-0.5 text-xs">↑</span> → "Add to Home Screen".</p>
+   456→            <p><strong className="text-foreground">Android (Chrome):</strong> tap the ⋮ menu → "Install app" / "Add to Home screen".</p>
+   457→            <p className="rounded-xl bg-secondary px-3 py-2 text-xs text-secondary-foreground">The shop gets its own icon — {shop.logoUrl ? "your logo" : "the ShopFlow mark"} — and opens full-screen like a native app.</p>
+   458→          </div>
+   459→          <Button className="mt-4 w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setInstallHint(false)}>Got it</Button>
+   460→        </SheetContent>
+   461→      </Sheet>
+   462→
+   463→      {/* Footer */}
+   464→      <footer className="mt-auto border-t bg-card">
+   465→        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
+   466→          <p className="text-xs text-muted-foreground">{shop.name} · powered by</p>
+   467→          <button onClick={() => navigate("/")} className="flex items-center gap-2">
+   468→            <LogoMark size={22} />
+   469→            <span className="font-heading text-sm font-bold">ShopFlow</span>
+   470→          </button>
+   471→        </div>
+   472→      </footer>
+   473→    </div>
+   474→  );
+   475→}
+   476→
+   477→function omit(obj: Record<string, number>, key: string) {
+   478→  const { [key]: _, ...rest } = obj;
+   479→  return rest;
+   480→}
+   481→
+   482→function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }: { open: boolean; onClose: () => void; slug: string; shopName: string; accent: string; waHref: string | null; logoUrl: string | null }) {
+   483→  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
+   484→  const [text, setText] = useState("");
+   485→  const [busy, setBusy] = useState(false);
+   486→  const [guestName] = useState(() => `Guest ${Math.floor(100 + Math.random() * 900)}`);
+   487→  const scrollRef = useRef<HTMLDivElement>(null);
+   488→
+   489→  useEffect(() => {
+   490→    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+   491→  }, [msgs]);
+   492→
+   493→  async function send() {
+   494→    const body = text.trim();
+   495→    if (!body || busy) return;
+   496→    setBusy(true);
+   497→    setText("");
+   498→    try {
+   499→      const res = await api.post<{ messages?: ChatMsg[]; agentReply?: string | null }>("/api/public/simulate", {
+   500→        slug,
+   501→        name: guestName,
+   502→        from: `+1 555 ${guestName.slice(-3)}0`,
+   503→        text: body,
+   504→      });
+   505→      if (res.messages?.length) {
+   506→        setMsgs(
+   507→          res.messages
+   508→            .filter((m) => m.role === "customer" || m.role === "agent" || m.role === "owner")
+   509→            .map((m, i) => ({ id: `${m.id}-${i}`, role: m.role, content: m.content }))
+   510→        );
+   511→      } else if (res.agentReply) {
+   512→        setMsgs((m) => [...m, { id: Date.now(), role: "agent", content: res.agentReply! }]);
+   513→      }
+   514→    } catch (e) {
+   515→      toast.error(e instanceof Error ? e.message : "Chat is unavailable right now");
+   516→    } finally {
+   517→      setBusy(false);
+   518→    }
+   519→  }
+   520→
+   521→  return (
+   522→    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+   523→      <SheetContent side="bottom" className="mx-auto flex h-[88vh] flex-col rounded-t-3xl p-0 sm:bottom-4 sm:right-auto sm:left-1/2 sm:top-16 sm:h-[82vh] sm:w-[420px] sm:-translate-x-1/2 sm:rounded-3xl">
+   524→        <SheetHeader className="flex-row items-center gap-3 space-y-0 border-b p-4" style={{ background: accent }}>
+   525→          {logoUrl ? (
+   526→             
+   527→            <img src={logoUrl} alt="" className="size-10 rounded-full border-2 border-white/60 object-cover" />
+   528→          ) : (
+   529→            <span className="grid size-10 place-items-center rounded-full bg-white/25 font-heading text-sm font-bold text-white">{shopName.slice(0, 1)}</span>
+   530→          )}
+   531→          <div className="flex-1">
+   532→            <SheetTitle className="font-heading text-base text-white">{shopName}</SheetTitle>
+   533→            <p className="text-[11px] text-white/85">AI shopkeeper · replies instantly</p>
+   534→          </div>
+   535→          <button onClick={onClose} className="rounded-full p-1.5 text-white/85 hover:text-white" aria-label="Close chat">
+   536→            <X className="size-5" />
+   537→          </button>
+   538→        </SheetHeader>
+   539→
+   540→        <div ref={scrollRef} className="bg-dots thin-scroll flex-1 space-y-3 overflow-y-auto bg-background p-4">
+   541→          <div className="mx-auto w-fit rounded-full bg-muted px-3 py-1 text-[10px] text-muted-foreground">Chat preview — this is a sandbox demo of the real agent</div>
+   542→          {msgs.length === 0 && (
+   543→            <div className="flex justify-start">
+   544→              <div className="max-w-[85%] rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm shadow-chunky">
+   545→                Hi! 👋 Ask me anything about our products, or tell me what you'd like to order.
+   546→              </div>
+   547→            </div>
+   548→          )}
+   549→          {msgs.map((m) => (
+   550→            <div key={m.id} className={`flex ${m.role === "customer" ? "justify-end" : "justify-start"}`}>
+   551→              <div
+   552→                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-chunky ${
+   553→                  m.role === "customer" ? "rounded-br-md text-white" : "rounded-bl-md border bg-card"
+   554→                }`}
+   555→                style={m.role === "customer" ? { background: accent } : undefined}
+   556→              >
+   557→                {m.role === "owner" && <p className="mb-0.5 text-[10px] font-bold uppercase opacity-70">The owner</p>}
+   558→                {m.content}
+   559→              </div>
+   560→            </div>
+   561→          ))}
+   562→          {busy && (
+   563→            <div className="flex justify-start">
+   564→              <div className="rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm text-muted-foreground shadow-chunky">typing…</div>
+   565→            </div>
+   566→          )}
+   567→        </div>
+   568→
+   569→        <div className="space-y-2 border-t bg-card p-3">
+   570→          <div className="flex gap-2">
+   571→            <Input
+   572→              value={text}
+   573→              onChange={(e) => setText(e.target.value)}
+   574→              onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
+   575→              placeholder="Ask about a product…"
+   576→              aria-label="Chat message"
+   577→            />
+   578→            <button onClick={send} disabled={busy} className="grid size-11 shrink-0 place-items-center rounded-xl text-white shadow-chunky disabled:opacity-50" style={{ background: accent }} aria-label="Send">
+   579→              <Send className="size-4.5" />
+   580→            </button>
+   581→          </div>
+   582→          {waHref && (
+   583→            <a href={waHref} target="_blank" rel="noreferrer" className="block text-center text-[11px] font-semibold text-canopy underline-offset-2 hover:underline">
+   584→              Prefer the real thing? Continue in WhatsApp →
+   585→            </a>
+   586→          )}
+   587→        </div>
+   588→      </SheetContent>
+   589→    </Sheet>
+   590→  );
+   591→}
+   592→

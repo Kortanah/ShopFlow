@@ -10,7 +10,7 @@ import { BotMascot, EmptyInbox } from "@/components/brand";
 import { useSession } from "@/components/session";
 import { api, clockTime, timeAgo } from "@/lib/client";
 import { toast } from "sonner";
-import { Check, CheckCheck, ChevronLeft, Loader2, MessageCircle, MessageSquarePlus, Send, Sparkles, UserRound } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, Loader2, MessageCircle, MessageSquarePlus, Send, Sparkles, UserRound } from "lucide-react";
 import { CHANNEL_LABEL } from "@/lib/channels";
 
 function ChannelIcon({ channel, className = "" }: { channel: string; className?: string }) {
@@ -309,8 +309,14 @@ function ChatPanel({ convId, convs, onChange, onBack }: { convId: string; convs:
     <div className="flex h-full flex-col">
       {/* Header */}
       <div className="flex items-center gap-3 border-b px-4 py-3">
-        <Button variant="ghost" size="icon" className="size-8 lg:hidden" onClick={onBack} aria-label="Back to list">
-          <ChevronLeft className="size-4" />
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-10 shrink-0 rounded-full bg-card shadow-chunky lg:hidden"
+          onClick={onBack}
+          aria-label="Back to conversation list"
+        >
+          <ArrowLeft className="size-4.5" />
         </Button>
         <span className="grid size-10 place-items-center rounded-full bg-secondary font-heading text-sm font-bold text-secondary-foreground">
           {conv?.customerName?.slice(0, 1) ?? "?"}

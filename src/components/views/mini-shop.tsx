@@ -233,18 +233,17 @@ export function MiniShopView({ slug }: { slug: string }) {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-32 pt-5">
         {shop.about && <p className="mb-5 rounded-2xl border-2 bg-card p-4 text-sm leading-relaxed text-muted-foreground shadow-chunky">{shop.about}</p>}
 
-        {/* Order channels CTA — each channel shows only when the owner enabled it */}
-        {(shop.whatsappEnabled || shop.telegramEnabled) && (
+        {/* Order channels CTA — a button appears ONLY for channels the owner connected AND enabled.
+            The public API already nulls whatsappNumber / telegramBotUsername when a channel is
+            disconnected or switched off, so an off channel renders no button at all. */}
+        {(shop.whatsappNumber || shop.telegramBotUsername) && (
           <div className="mb-6 grid gap-2.5">
-            {shop.whatsappEnabled &&
-              (shop.whatsappNumber ? (
-                <a href={waOrderLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
-                  <MessageCircle className="size-5" /> Order on WhatsApp
-                </a>
-              ) : (
-                <p className="rounded-2xl border-2 border-dashed px-5 py-4 text-center text-sm text-muted-foreground">This shop hasn't connected WhatsApp yet.</p>
-              ))}
-            {shop.telegramEnabled && shop.telegramBotUsername && (
+            {shop.whatsappNumber && (
+              <a href={waOrderLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl bg-canopy px-5 py-4 font-heading text-base font-bold text-canopy-foreground shadow-lift transition-transform hover:-translate-y-0.5">
+                <MessageCircle className="size-5" /> Order on WhatsApp
+              </a>
+            )}
+            {shop.telegramBotUsername && (
               <a href={telegramLink()} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2.5 rounded-2xl border-2 bg-card px-5 py-3.5 font-heading text-sm font-bold shadow-chunky transition-transform hover:-translate-y-0.5">
                 <Send className="size-4 text-sky-600" /> Chat on Telegram
               </a>
@@ -427,6 +426,16 @@ export function MiniShopView({ slug }: { slug: string }) {
                 className="flex items-center justify-center gap-2 rounded-xl bg-canopy px-4 py-3.5 font-heading text-sm font-bold text-canopy-foreground"
               >
                 <MessageCircle className="size-4" /> Send order on WhatsApp
+              </a>
+            )}
+            {shop.telegramBotUsername && (
+              <a
+                href={telegramLink()}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-2 rounded-xl border-2 bg-card px-4 py-3 font-heading text-sm font-bold shadow-chunky"
+              >
+                <Send className="size-4 text-sky-600" /> Send order on Telegram
               </a>
             )}
             <Button
