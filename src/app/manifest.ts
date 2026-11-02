@@ -24,5 +24,16 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // Windows (Edge/Chrome) and Android show these in the install dialog
+    screenshots: [
+      { src: "/screenshots/shopflow-desktop.png", sizes: "1280x720", type: "image/png", form_factor: "wide", label: "The ShopFlow owner dashboard" },
+      { src: "/screenshots/mini-shop-mobile.png", sizes: "390x844", type: "image/png", form_factor: "narrow", label: "A mini shop on mobile" },
+    ],
+    // Windows taskbar / Start jump-list entries
+    shortcuts: [
+      { name: "Dashboard", short_name: "Dashboard", url: "/#/app", description: "Conversations, orders and revenue at a glance" },
+      { name: "Inbox", short_name: "Inbox", url: "/#/app/inbox", description: "Answer customers across WhatsApp and Telegram" },
+      { name: "Orders", short_name: "Orders", url: "/#/app/orders", description: "Track and fulfil incoming orders" },
+    ],
   };
 }

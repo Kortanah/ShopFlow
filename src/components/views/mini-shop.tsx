@@ -649,7 +649,7 @@ function ChatPreview({ open, onClose, slug, shopName, accent, waHref, logoUrl }:
           )}
         </div>
 
-        <div className="space-y-2 border-t bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="space-y-2 border-t bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="flex gap-2">
             <Input
               value={text}

@@ -62,8 +62,9 @@
 /* ── Light: "market stall" — warm paper, deep green, marigold ── */
 :root {
   --radius: 1rem;
-  /* bottom sheets keep their content clear of the home indicator / gesture bar */
-  --sf-sheet-b: max(1.5rem, env(safe-area-inset-bottom));
+  /* bottom sheets keep their content clear of the home indicator / gesture bar
+     (2rem floor on desktop, the device safe-area inset on notched phones) */
+  --sf-sheet-b: max(2rem, env(safe-area-inset-bottom));
   --paper: #faf6ee;
   --background: #faf6ee;
   --foreground: #23282b;

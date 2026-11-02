@@ -45,6 +45,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     dir: "ltr",
     categories: ["shopping", "food", "business"],
     icons,
+    // Windows (Edge/Chrome) and Android show these in the install dialog
+    screenshots: [
+      { src: "/screenshots/mini-shop-mobile.png", sizes: "390x844", type: "image/png", form_factor: "narrow", label: `${shop.name} on mobile` },
+      { src: "/screenshots/mini-shop-desktop.png", sizes: "1280x720", type: "image/png", form_factor: "wide", label: `${shop.name} in the browser` },
+    ],
   };
 
   return new Response(JSON.stringify(manifest), {
