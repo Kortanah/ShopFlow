@@ -383,7 +383,7 @@ export function MiniShopView({ slug }: { slug: string }) {
       {/* Cart sheet */}
       <Sheet open={cartOpen} onOpenChange={setCartOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
-          <SheetHeader className="pb-2">
+          <SheetHeader className="px-0 pb-2">
             <SheetTitle className="font-heading">Your order</SheetTitle>
           </SheetHeader>
           <div className="thin-scroll max-h-[50vh] space-y-2 overflow-y-auto">
@@ -458,7 +458,7 @@ export function MiniShopView({ slug }: { slug: string }) {
       {/* Install instructions (shown when the browser can't prompt natively) */}
       <Sheet open={installHint} onOpenChange={setInstallHint}>
         <SheetContent side="bottom" className="mx-auto max-h-[85vh] max-w-3xl rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
-          <SheetHeader className="pb-2">
+          <SheetHeader className="px-0 pb-2">
             <SheetTitle className="flex items-center gap-2 font-heading">Install {shop.name} on your phone</SheetTitle>
           </SheetHeader>
           <div className="space-y-2.5 text-sm text-muted-foreground">
