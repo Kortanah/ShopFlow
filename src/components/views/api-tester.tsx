@@ -159,9 +159,9 @@ export function ApiTester({ groups }: { groups: ApiGroup[] }) {
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(280px,380px)_1fr]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         {/* Catalog */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           {groups.map((group) => (
             <div key={group.title} className="rounded-2xl border-2 bg-card p-3 shadow-chunky">
               <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.title}</p>
@@ -200,7 +200,7 @@ export function ApiTester({ groups }: { groups: ApiGroup[] }) {
         </div>
 
         {/* Request + response */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="rounded-2xl border-2 bg-card p-4 shadow-chunky">
             <div className="flex flex-wrap items-center gap-2">
               <select
