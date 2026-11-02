@@ -11,6 +11,7 @@ import { AppShell } from "@/components/views/app-shell";
 import { MiniShopView } from "@/components/views/mini-shop";
 import { DocsView } from "@/components/views/docs";
 import { AdminView } from "@/components/views/admin";
+import { CookieNotice } from "@/components/ui/cookie-notice";
 
 /**
  * On first load, figure out which shop (if any) the current URL points at:
@@ -124,6 +125,8 @@ export function ShopFlowApp() {
       ) : (
         <LandingView />
       ))}
+      {/* One-time cookies & cache notice — shown on every surface until acknowledged */}
+      <CookieNotice />
     </SessionProvider>
   );
 }

@@ -54,6 +54,25 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [installHint, setInstallHint] = useState(false);
 
+  // ── Cart cache: per-shop cart survives a refresh / same-day revisit (localStorage) ──
+  const cartKey = `sf-cart-${slug}`;
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(cartKey);
+      setCart(raw ? (JSON.parse(raw) as Record<string, number>) : {});
+    } catch {
+      setCart({});
+    }
+  }, [cartKey]);
+  useEffect(() => {
+    try {
+      if (Object.keys(cart).length) window.localStorage.setItem(cartKey, JSON.stringify(cart));
+      else window.localStorage.removeItem(cartKey);
+    } catch {
+      /* private browsing — cart stays in memory only */
+    }
+  }, [cart, cartKey]);
+
   useEffect(() => {
     (async () => {
       try {

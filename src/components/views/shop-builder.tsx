@@ -94,6 +94,7 @@ export function ShopBuilderView() {
             hours: full.hours ?? "",
             currency: full.currency,
             country: full.country ?? "",
+            accent: full.accent,
           }
         : null,
     [full]
@@ -315,6 +316,7 @@ export function ShopBuilderView() {
                 </button>
               ))}
             </div>
+            <p className="text-xs text-muted-foreground">Pick the theme color for your mini shop, then press “Save details” to keep it.</p>
           </div>
           <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveShop} disabled={savingShop}>
             {savingShop ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save details
@@ -330,67 +332,82 @@ export function ShopBuilderView() {
         </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {full.products.map((p) => (
-          <Card key={p.id} className={`overflow-hidden rounded-3xl border-2 shadow-chunky ${p.active ? "" : "opacity-60"}`}>
-            <div className="aspect-[4/3] bg-secondary">
-              {p.imageUrl ? (
-                 
-                <img src={p.imageUrl} alt={p.name} className="size-full object-cover" />
-              ) : (
-                <div className="grid size-full place-items-center text-4xl">🛒</div>
-              )}
-            </div>
-            <CardContent className="space-y-2 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-bold leading-tight">{p.name}</p>
-                <Badge variant="outline" className="shrink-0 rounded-full text-[10px]">{p.category ?? "—"}</Badge>
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <p className="font-heading font-bold">{money(p.price, full.currency)}</p>
-                <p className={`text-xs font-semibold ${p.stock > 0 ? "text-canopy" : "text-destructive"}`}>
-                  {p.stock > 0 ? `${p.stock} in stock` : "sold out"}
-                </p>
-              </div>
-              <div className="flex gap-1.5 pt-1">
-                <Button variant="outline" size="sm" className="flex-1 gap-1.5 bg-card" onClick={() => setEditing(p)}>
-                  <Pencil className="size-3.5" /> Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="px-2"
-                  onClick={async () => {
-                    await api.patch(`/api/products/${p.id}`, { active: !p.active });
-                    await load();
-                  }}
-                >
-                  {p.active ? "Hide" : "Show"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="px-2 text-destructive hover:text-destructive"
-                  aria-label={`Delete ${p.name}`}
-                  onClick={async () => {
-                    await api.del(`/api/products/${p.id}`);
-                    toast.success("Product removed");
-                    await load();
-                  }}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-        {full.products.length === 0 && (
-          <div className="col-span-full rounded-3xl border-2 border-dashed py-12 text-center">
-            <Package className="mx-auto size-8 text-muted-foreground" />
-            <p className="mt-2 text-sm text-muted-foreground">No products yet — add your first one.</p>
+      {full.products.length > 0 && (
+        <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+          {/* Table header — desktop only */}
+          <div className="hidden items-center gap-3 border-b bg-secondary/60 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground sm:flex">
+            <div className="size-11 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 flex-1">Product</p>
+            <p className="w-24 shrink-0">Price</p>
+            <p className="w-24 shrink-0">Stock</p>
+            <p className="w-[178px] shrink-0 text-right">Actions</p>
           </div>
-        )}
-      </div>
+          <div className="divide-y">
+            {full.products.map((p) => (
+              <div key={p.id} className={`flex items-center gap-3 p-3 sm:px-4 ${p.active ? "" : "opacity-60"}`}>
+                <div className="size-11 shrink-0 overflow-hidden rounded-xl border bg-secondary">
+                  {p.imageUrl ? (
+                    <img src={p.imageUrl} alt={p.name} className="size-full object-cover" />
+                  ) : (
+                    <div className="grid size-full place-items-center text-lg">🛒</div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-sm font-bold">{p.name}</p>
+                    <Badge variant="outline" className="hidden shrink-0 rounded-full text-[10px] sm:inline-flex">
+                      {p.category ?? "—"}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground sm:hidden">
+                    {money(p.price, full.currency)} · {p.stock > 0 ? `${p.stock} in stock` : "Sold out"}
+                  </p>
+                </div>
+                <p className="hidden w-24 shrink-0 font-heading text-sm font-bold sm:block">{money(p.price, full.currency)}</p>
+                <p className={`hidden w-24 shrink-0 text-xs font-semibold sm:block ${p.stock > 0 ? "text-canopy" : "text-destructive"}`}>
+                  {p.stock > 0 ? `${p.stock} in stock` : "Sold out"}
+                </p>
+                <div className="flex shrink-0 items-center gap-1 sm:w-[178px] sm:justify-end">
+                  <Button variant="outline" size="sm" className="gap-1.5 bg-card px-2.5" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
+                    <Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="px-2.5"
+                    aria-label={p.active ? `Hide ${p.name}` : `Show ${p.name}`}
+                    onClick={async () => {
+                      await api.patch(`/api/products/${p.id}`, { active: !p.active });
+                      await load();
+                    }}
+                  >
+                    {p.active ? "Hide" : "Show"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="px-2 text-destructive hover:text-destructive"
+                    aria-label={`Delete ${p.name}`}
+                    onClick={async () => {
+                      await api.del(`/api/products/${p.id}`);
+                      toast.success("Product removed");
+                      await load();
+                    }}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {full.products.length === 0 && (
+        <div className="rounded-3xl border-2 border-dashed py-12 text-center">
+          <Package className="mx-auto size-8 text-muted-foreground" />
+          <p className="mt-2 text-sm text-muted-foreground">No products yet — add your first one.</p>
+        </div>
+      )}
 
       {/* Editor dialog */}
       <ProductEditor

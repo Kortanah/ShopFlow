@@ -151,7 +151,7 @@ export function AgentBrainView() {
 
           {/* FAQ */}
           <Card className="rounded-2xl border-2 shadow-chunky">
-            <CardHeader className="flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-row items-center justify-between pb-3">
               <CardTitle className="font-heading text-base">Quick FAQ</CardTitle>
               <Button variant="outline" size="sm" className="gap-1.5 bg-card" onClick={() => setFaq((f) => [...f, { q: "", a: "" }])}>
                 <Plus className="size-3.5" /> Add
@@ -233,7 +233,7 @@ function TestChat({ enabled }: { enabled: boolean }) {
   return (
     <div className="lg:sticky lg:top-24 h-fit">
       <Card className="flex max-h-[calc(100vh-8rem)] flex-col overflow-hidden rounded-3xl border-2 shadow-lift">
-        <CardHeader className="flex-row items-center justify-between border-b bg-secondary/50 py-3.5">
+        <CardHeader className="flex flex-row items-center justify-between border-b bg-secondary/50 py-3.5">
           <div className="flex items-center gap-2.5">
             <BotMascot size={40} mood="happy" />
             <div>

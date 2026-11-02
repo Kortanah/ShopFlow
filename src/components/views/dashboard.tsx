@@ -103,7 +103,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Recent chats */}
         <Card className="min-w-0 rounded-2xl border-2 shadow-chunky lg:col-span-2">
-          <CardHeader className="flex-row items-center justify-between pb-3">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
             <CardTitle className="font-heading text-base">Latest conversations</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => navigate("/app/inbox")}>
               All chats <ArrowRight className="size-3.5" />
@@ -184,7 +184,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
 
       {/* Recent orders */}
       <Card className="rounded-2xl border-2 shadow-chunky">
-        <CardHeader className="flex-row items-center justify-between pb-3">
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
           <CardTitle className="font-heading text-base">Latest orders</CardTitle>
           <Button variant="ghost" size="sm" onClick={() => navigate("/app/orders")}>
             Order board <ArrowRight className="size-3.5" />
