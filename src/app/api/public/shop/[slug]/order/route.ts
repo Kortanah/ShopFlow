@@ -9,11 +9,16 @@ export const dynamic = "force-dynamic";
 type OrderItemInput = { productId: string; qty: number };
 
 /**
- * In-app ordering from the mini shop: the visitor picks products, leaves a
- * phone number or email, and pays with the payment method the shop offers
- * (the platform's gateway when the shop opted in, otherwise pay-the-shop
- * directly on delivery/pickup). Stock is checked and deducted atomically —
- * a sold-out line rejects the whole order so nobody pays for nothing.
+ * In-app ordering from the mini shop. The customer pays ONE of two ways:
+ *  - "delivery" — payment on delivery: they leave their phone + address; the
+ *    shop collects payment when the order arrives.
+ *  - "paynow"   — pay right here with the shop's payment method (the platform
+ *    gateway); the order is marked processing so the shop confirms it.
+ *
+ * The phone number is the customer's identity: the first order saves the
+ * address, later orders reuse it (the mini shop offers the saved address to
+ * confirm or change). Stock is checked and deducted atomically so nobody pays
+ * for a sold-out line.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -28,16 +33,30 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   });
   if (!shop || !shop.published) return jsonError("Shop not found", 404);
 
-  // ── validate the customer's identity field (phone or email) ──
-  const contactType = body?.contactType === "email" ? "email" : "phone";
+  // ── the customer's phone is their identity ──
   const contact = String(body?.contact ?? "").trim();
-  if (contactType === "email") {
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact)) return jsonError("Enter a valid email address.");
-  } else {
-    const digits = contact.replace(/[^0-9+]/g, "");
-    if (digits.replace(/[^0-9]/g, "").length < 7) return jsonError("Enter a valid phone number.");
+  const digits = contact.replace(/[^0-9]/g, "");
+  if (digits.length < 7) return jsonError("Enter a valid phone number — it's how the shop reaches you.");
+
+  // ── delivery mode ──
+  const deliveryMode = body?.deliveryMode === "paynow" ? "paynow" : "delivery";
+  const address = String(body?.address ?? "").trim();
+  if (deliveryMode === "delivery" && address.length < 8) {
+    return jsonError("Enter your delivery address — street, area and any landmark that helps.");
   }
-  const customerName = String(body?.customerName ?? "").trim() || (contactType === "email" ? contact.split("@")[0] : contact);
+
+  const customerName = String(body?.customerName ?? "").trim() || `Customer ${digits.slice(-4)}`;
+
+  // ── payment: the platform gateway when the shop opted in ──
+  const active = shop.usePlatformPayments
+    ? await db.gatewayConfig.findFirst({ where: { kind: "payment", isActive: true } })
+    : null;
+  if (deliveryMode === "paynow" && !active) {
+    return jsonError("Online payment isn't available for this shop yet — choose payment on delivery.", 409);
+  }
+  const providerLabel = active ? active.label || (gatewayPreset("payment", active.provider)?.label ?? active.provider) : null;
+  const paymentMethod = deliveryMode === "paynow" && active ? `platform:${active.provider}` : "on_delivery";
+  const paymentStatus = deliveryMode === "paynow" && active ? "processing" : "unpaid";
 
   // ── validate items against the live catalog (prices come from the DB only) ──
   const rawItems = Array.isArray(body?.items) ? (body.items as OrderItemInput[]) : [];
@@ -64,68 +83,72 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   }
 
   const total = products.reduce((s, p) => s + p.price * (wanted.get(p.id) ?? 0), 0);
-
-  // ── payment method: the platform gateway when the shop opted in ──
-  const active = shop.usePlatformPayments
-    ? await db.gatewayConfig.findFirst({ where: { kind: "payment", isActive: true } })
-    : null;
-  const paymentMethod = active ? `platform:${active.provider}` : "on_delivery";
-  const paymentStatus = active ? "processing" : "unpaid";
+  const itemsJson = JSON.stringify(products.map((p) => ({ productId: p.id, name: p.name, qty: wanted.get(p.id) ?? 0, price: p.price })));
+  const noteParts = [deliveryMode === "delivery" ? `Deliver to: ${address}` : "Customer pays online at checkout", String(body?.note ?? "").trim()].filter(Boolean);
+  const note = noteParts.join(" — ").slice(0, 400) || null;
 
   // ── create order + deduct stock in one transaction ──
-  const itemsJson = JSON.stringify(
-    products.map((p) => ({ productId: p.id, name: p.name, qty: wanted.get(p.id) ?? 0, price: p.price }))
-  );
-
-  const result = await db.$transaction(async (tx) => {
-    for (const p of products) {
-      const qty = wanted.get(p.id) ?? 0;
-      const updated = await tx.product.updateMany({
-        where: { id: p.id, shopId: shop.id, stock: { gte: qty } },
-        data: { stock: { decrement: qty } },
+  const result = await db
+    .$transaction(async (tx) => {
+      for (const p of products) {
+        const qty = wanted.get(p.id) ?? 0;
+        const updated = await tx.product.updateMany({
+          where: { id: p.id, shopId: shop.id, stock: { gte: qty } },
+          data: { stock: { decrement: qty } },
+        });
+        if (updated.count === 0) throw new Error(`stock:${p.name}`);
+      }
+      return tx.order.create({
+        data: {
+          shopId: shop.id,
+          customerName,
+          customerPhone: contact,
+          items: itemsJson,
+          total,
+          status: "new",
+          source: "webapp",
+          paymentMethod,
+          paymentStatus,
+          deliveryMode,
+          deliveryAddress: deliveryMode === "delivery" ? address : null,
+          note,
+        },
       });
-      if (updated.count === 0) throw new Error(`stock:${p.name}`);
-    }
-    return tx.order.create({
-      data: {
-        shopId: shop.id,
-        customerName,
-        customerPhone: contactType === "phone" ? contact : null,
-        items: itemsJson,
-        total,
-        status: "new",
-        source: "webapp",
-        paymentMethod,
-        paymentStatus,
-        note: contactType === "email" ? `Contact email: ${contact}` : String(body?.note ?? "").slice(0, 300) || null,
-      },
+    })
+    .catch((e: Error) => {
+      if (e.message.startsWith("stock:")) return jsonError(`Someone just bought the last ${e.message.slice(6)} — sorry!`, 409);
+      throw e;
     });
-  }).catch((e: Error) => {
-    if (e.message.startsWith("stock:")) return jsonError(`Someone just bought the last ${e.message.slice(6)} — sorry!`, 409);
-    throw e;
-  });
   if (result instanceof Response) return result;
+
+  // ── remember the customer (name + latest address) for next time ──
+  const existing = await db.customer.findFirst({ where: { shopId: shop.id, phone: { in: [contact, digits] } }, select: { id: true } });
+  if (existing) {
+    await db.customer.update({
+      where: { id: existing.id },
+      data: { name: customerName, address: address || undefined, orderCount: { increment: 1 } },
+    });
+  } else {
+    await db.customer.create({
+      data: { shopId: shop.id, phone: contact, name: customerName, address: address || null, orderCount: 1 },
+    });
+  }
 
   return Response.json({
     ok: true,
-    order: {
-      id: result.id,
-      ref: result.id.slice(-6).toUpperCase(),
-      total: result.total,
-      paymentStatus: result.paymentStatus,
-    },
+    order: { id: result.id, ref: result.id.slice(-6).toUpperCase(), total: result.total, paymentStatus: result.paymentStatus },
     payment:
-      active
+      deliveryMode === "paynow" && active
         ? {
             kind: "platform" as const,
-            providerLabel: active.label || (gatewayPreset("payment", active.provider)?.label ?? active.provider),
+            providerLabel,
             feePercent: active.feePercent ?? null,
-            message: `Your order is in. ${shop.name} will confirm it and collect payment through ${active.label || (gatewayPreset("payment", active.provider)?.label ?? active.provider)}.`,
+            message: `Order ${result.id.slice(-6).toUpperCase()} is in — pay with ${providerLabel}. ${shop.name} confirms your order and it's on its way.`,
           }
         : {
             kind: "direct" as const,
             providerLabel: null,
-            message: `Your order is in. ${shop.name} will contact you to arrange payment on delivery or pickup.`,
+            message: `Order ${result.id.slice(-6).toUpperCase()} is in. ${shop.name} will deliver to your address — payment is collected on delivery.`,
           },
   });
 }

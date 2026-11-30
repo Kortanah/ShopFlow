@@ -60,6 +60,7 @@ model Shop {
   address               String?
   hours                 String?
   logoUrl               String? // uploaded logo, used across the mini shop + PWA icon
+  bannerUrl             String? // header cover image on the mini shop (Facebook-style banner)
   whatsappNumber        String?
   whatsappStatus        String    @default("disconnected") // disconnected | pending | connected
   whatsappEnabled       Boolean   @default(true) // show the WhatsApp button on the mini shop
@@ -97,6 +98,7 @@ model Shop {
   events        ChannelEvent[]
   outbound      OutboundMessage[]
   deletedAt     DateTime?
+  customers     Customer[]
 }
 
 model Product {
@@ -191,23 +193,25 @@ model Message {
 // ── Orders ──────────────────────────────────────────────────────────────────
 
 model Order {
-  id             String        @id @default(cuid())
-  shopId         String
-  shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  conversationId String?
-  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  customerName   String
-  customerPhone  String?
-  items          String // JSON: [{ productId, name, qty, price }]
-  total          Float
-  status         String        @default("new") // new | confirmed | fulfilled | cancelled
-  source         String        @default("chat") // chat | site | webapp
-  paymentMethod  String? // "platform:<provider>" | "on_delivery" — how the customer pays
-  paymentStatus  String        @default("unpaid") // unpaid | processing | paid | failed
-  note           String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  deletedAt      DateTime?
+  id              String        @id @default(cuid())
+  shopId          String
+  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  conversationId  String?
+  conversation    Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  customerName    String
+  customerPhone   String?
+  items           String // JSON: [{ productId, name, qty, price }]
+  total           Float
+  status          String        @default("new") // new | confirmed | fulfilled | cancelled
+  source          String        @default("chat") // chat | site | webapp
+  paymentMethod   String? // "platform:<provider>" | "on_delivery" — how the customer pays
+  paymentStatus   String        @default("unpaid") // unpaid | processing | paid | failed
+  deliveryMode    String        @default("none") // none | delivery | paynow
+  deliveryAddress String? // where to deliver (captured at checkout)
+  note            String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
 
   @@index([shopId, status, createdAt])
 }
@@ -230,6 +234,24 @@ model ChannelEvent {
 }
 
 // ── Platform settings (developer/admin controlled) ──────────────────────────
+
+// Customers captured at checkout — one per shop+phone, so returning buyers
+// can reuse their saved address instead of retyping it.
+model Customer {
+  id         String    @id @default(cuid())
+  shopId     String
+  shop       Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  phone      String // the customer's identity on the storefront
+  name       String?
+  address    String? // delivery address collected at checkout
+  orderCount Int       @default(0)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  @@unique([shopId, phone])
+  @@index([shopId])
+}
 
 model SystemSetting {
   key       String   @id

@@ -4,9 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { LogoMark } from "@/components/brand";
+import { accentHex } from "@/lib/accents";
 import { toast } from "sonner";
 import {
   ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Clock, CreditCard, Download,
@@ -21,6 +24,7 @@ type PublicShop = {
   address: string | null;
   hours: string | null;
   logoUrl: string | null;
+  bannerUrl: string | null;
   whatsappNumber: string | null;
   whatsappEnabled: boolean;
   telegramBotUsername: string | null;
@@ -44,8 +48,6 @@ type CheckoutInfo = {
   siteOrdersEnabled: boolean;
   payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null };
 };
-
-const ACCENT: Record<string, string> = { marigold: "#f1a33c", canopy: "#0d5c3f", terracotta: "#a4603a" };
 
 export function MiniShopView({ slug: slugParam }: { slug: string }) {
   // slug may carry a query (e.g. "marigold-market?from=landing" when the visitor
@@ -159,7 +161,7 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
       meta.setAttribute("data-sf", "1");
       head.appendChild(meta);
     }
-    meta.content = ACCENT[s.accent] ?? ACCENT.marigold;
+    meta.content = accentHex(s.accent);
 
     // capture the browser's install prompt (Android / Windows Chrome+Edge)
     const onPrompt = (e: Event) => {
@@ -217,7 +219,7 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   const cartTotal = cartItems.reduce((s, i) => s + i.product.price * i.qty, 0);
   const cartCount = cartItems.reduce((s, i) => s + i.qty, 0);
 
-  const accent = ACCENT[data?.shop.accent ?? "marigold"] ?? ACCENT.marigold;
+  const accent = accentHex(data?.shop.accent);
   const canInstallNative = Boolean(installEvent);
 
   function waOrderLink(customText?: string) {
@@ -262,54 +264,71 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      {/* Banner */}
-      <header className="relative overflow-hidden" style={{ background: accent }}>
-        <div
-          className="pointer-events-none absolute inset-0 opacity-20"
-          style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.9) 1.4px, transparent 1.4px)", backgroundSize: "20px 20px" }}
-        />
-        <div className="relative mx-auto max-w-3xl px-4 py-9 text-white">
-          {fromLanding && (
-            <button
-              onClick={() => navigate("/")}
-              className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 text-xs font-bold backdrop-blur transition-colors hover:bg-white/30"
-              aria-label="Back to the ShopFlow landing page"
-            >
-              <ArrowLeft className="size-3.5" /> Back to ShopFlow
-            </button>
+      {/* Header — Facebook/LinkedIn style: wide banner on top, logo + name on the line below */}
+      <header className="relative">
+        <div className="relative h-36 overflow-hidden sm:h-44" style={{ background: accent }}>
+          {shop.bannerUrl ? (
+            <img src={shop.bannerUrl} alt={`${shop.name} banner`} className="size-full object-cover" />
+          ) : (
+            <>
+              <div
+                className="absolute inset-0 opacity-25"
+                style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.9) 1.4px, transparent 1.4px)", backgroundSize: "20px 20px" }}
+              />
+              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/25 to-transparent" />
+            </>
           )}
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              {/* Download app — installs this shop as an app with its own icon */}
+          {/* scrim so the white pill stays readable on light banners */}
+          <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/35 to-transparent" />
+          <div className="absolute left-3 top-3 flex items-center gap-2">
+            {fromLanding && (
               <button
-                onClick={installApp}
-                className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-2 text-xs font-bold shadow-lift transition-transform hover:-translate-y-0.5"
-                style={{ color: accent }}
-                aria-label={`Install ${shop.name} as an app`}
+                onClick={() => navigate("/")}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-xs font-bold text-foreground backdrop-blur transition-colors hover:bg-white"
+                aria-label="Back to the ShopFlow landing page"
               >
-                <Download className="size-3.5" /> Download app
+                <ArrowLeft className="size-3.5" /> ShopFlow
               </button>
-              <h1 className="mt-2 font-heading text-3xl font-extrabold drop-shadow-sm">{shop.name}</h1>
-              {shop.tagline && <p className="mt-1.5 text-sm opacity-90">{shop.tagline}</p>}
-            </div>
+            )}
+          </div>
+          {/* Download app — installs this shop as an app with its own icon */}
+          <button
+            onClick={installApp}
+            className="absolute right-3 top-3 inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-2 text-xs font-bold shadow-lift transition-transform hover:-translate-y-0.5"
+            style={{ color: accent }}
+            aria-label={`Install ${shop.name} as an app`}
+          >
+            <Download className="size-3.5" /> Download app
+          </button>
+        </div>
+
+        {/* Name line: logo avatar overlapping the banner edge, name + tagline beside it */}
+        <div className="mx-auto max-w-3xl px-4">
+          <div className="-mt-9 flex items-end gap-3.5">
             {shop.logoUrl ? (
               <img
                 src={shop.logoUrl}
                 alt={`${shop.name} logo`}
-                className="size-14 shrink-0 rounded-2xl border-2 border-white/60 bg-white/20 object-cover backdrop-blur"
+                className="size-20 shrink-0 rounded-3xl border-4 border-background bg-card object-cover shadow-chunky"
               />
             ) : (
-              <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/20 text-2xl backdrop-blur">🛍️</span>
+              <span className="grid size-20 shrink-0 place-items-center rounded-3xl border-4 border-background text-3xl shadow-chunky" style={{ background: accent }}>
+                🛍️
+              </span>
             )}
+            <div className="min-w-0 pb-1">
+              <h1 className="font-heading text-2xl font-extrabold leading-tight sm:text-3xl">{shop.name}</h1>
+              {shop.tagline && <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{shop.tagline}</p>}
+            </div>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold">
+          <div className="mb-4 mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
             {shop.hours && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 backdrop-blur">
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 bg-card px-3 py-1.5">
                 <Clock className="size-3" /> {shop.hours}
               </span>
             )}
             {shop.address && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 backdrop-blur">
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 bg-card px-3 py-1.5">
                 <MapPin className="size-3" /> {shop.address}
               </span>
             )}
@@ -654,7 +673,11 @@ function ProductDetail({
   );
 }
 
-/* ── Checkout: one price button → WhatsApp or in-app ordering ── */
+/* ── Checkout: one price button → WhatsApp, or the in-app flow ──
+   In-app: pick payment on delivery vs pay now → phone first, then the address
+   (returning buyers confirm the saved one) → review & pay. */
+type SavedProfile = { name: string | null; address: string; orderCount: number };
+
 function CheckoutSheet({
   mode,
   setMode,
@@ -684,18 +707,57 @@ function CheckoutSheet({
   waOrderLink: () => string;
   telegramLink: () => string;
 }) {
+  type Step = "howto" | "details" | "address" | "pay";
+  const [step, setStep] = useState<Step>("howto");
+  const [deliveryMode, setDeliveryMode] = useState<"delivery" | "paynow">("delivery");
+  const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
-  const [contactType, setContactType] = useState<"phone" | "email">("phone");
-  const [contact, setContact] = useState("");
+  const [address, setAddress] = useState("");
+  const [profile, setProfile] = useState<SavedProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const inAppAvailable = Boolean(checkout?.siteOrdersEnabled !== false && cartCount > 0);
   const payLabel = checkout?.payment.kind === "platform" ? checkout.payment.providerLabel : null;
+  const canPayNow = checkout?.payment.kind === "platform";
+  const custKey = `sf-cust-${shop.slug}`;
 
+  // reset the journey every time the sheet opens
   useEffect(() => {
-    if (mode === "choose") {
+    if (mode === "app") {
+      setStep("howto");
+      setProfile(null);
       setOrderResult(null);
+      try {
+        setPhone(window.localStorage.getItem(custKey) ?? "");
+      } catch {
+        setPhone("");
+      }
     }
-  }, [mode, setOrderResult]);
+  }, [mode, custKey, setOrderResult]);
+
+  /** Look up the saved profile as soon as the phone looks complete enough. */
+  async function lookupProfile() {
+    const digits = phone.replace(/[^0-9]/g, "");
+    if (digits.length < 7) {
+      toast.error("Enter your phone number — it's how the shop reaches you");
+      return;
+    }
+    setProfileLoading(true);
+    try {
+      const res = await api.get<{ profile: SavedProfile | null }>(
+        `/api/public/shop/${shop.slug}/customer?phone=${encodeURIComponent(phone.trim())}`
+      );
+      setProfile(res.profile); // null for a fresh buyer — the address step adapts
+      setStep("address");
+      try {
+        window.localStorage.setItem(custKey, phone.trim());
+      } catch { /* private browsing */ }
+    } catch {
+      setProfile(null);
+      setStep("details");
+    } finally {
+      setProfileLoading(false);
+    }
+  }
 
   async function placeOrder() {
     setBusy(true);
@@ -704,9 +766,10 @@ function CheckoutSheet({
         `/api/public/shop/${shop.slug}/order`,
         {
           items: cartItems.map(({ product, qty }) => ({ productId: product.id, qty })),
-          customerName: name.trim() || undefined,
-          contactType,
-          contact: contact.trim(),
+          customerName: name.trim() || profile?.name || undefined,
+          contact: phone.trim(),
+          deliveryMode,
+          address: deliveryMode === "delivery" ? (profile && address.trim() === profile.address ? profile.address : address.trim()) : undefined,
         }
       );
       setOrderResult({ ref: res.order.ref, total: res.order.total, message: res.payment.message });
@@ -718,6 +781,9 @@ function CheckoutSheet({
       setBusy(false);
     }
   }
+
+  const contactOk = phone.replace(/[^0-9]/g, "").length >= 7;
+  const addressOk = deliveryMode === "paynow" || (profile ? (address.trim().length >= 8 || Boolean(profile.address)) : address.trim().length >= 8);
 
   return (
     <Sheet open={mode !== null} onOpenChange={(o) => !o && setMode(null)}>
@@ -740,58 +806,147 @@ function CheckoutSheet({
               </Button>
             </div>
           </>
-        ) : mode === "app" && inAppAvailable ? (
+        ) : mode === "app" && step === "howto" ? (
           <>
             <SheetHeader className="px-0 pt-2 pb-2">
-              <SheetTitle className="flex items-center gap-2 font-heading">
-                <CreditCard className="size-4.5" /> Order in the app · {money(cartTotal, shop.currency)}
-              </SheetTitle>
+              <SheetTitle className="font-heading">How would you like to pay?</SheetTitle>
+            </SheetHeader>
+            <div className="grid gap-2.5">
+              <button
+                onClick={() => {
+                  setDeliveryMode("delivery");
+                  setStep("details");
+                }}
+                className="flex items-center gap-3 rounded-2xl border-2 bg-card px-5 py-4 text-left shadow-chunky transition-transform hover:-translate-y-0.5"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-canopy text-canopy-foreground">
+                  <MapPin className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-heading text-sm font-bold">Payment on delivery</span>
+                  <span className="block text-xs font-medium text-muted-foreground">We deliver, you pay when it arrives</span>
+                </span>
+                <span className="text-sm font-semibold text-muted-foreground">{money(cartTotal, shop.currency)}</span>
+              </button>
+              {canPayNow && (
+                <button
+                  onClick={() => {
+                    setDeliveryMode("paynow");
+                    setStep("details");
+                  }}
+                  className="flex items-center gap-3 rounded-2xl border-2 bg-card px-5 py-4 text-left shadow-chunky transition-transform hover:-translate-y-0.5"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl text-white" style={{ background: accent }}>
+                    <CreditCard className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-heading text-sm font-bold">Pay now</span>
+                    <span className="block text-xs font-medium text-muted-foreground">Pay here with {payLabel} — order confirmed instantly</span>
+                  </span>
+                  <span className="text-sm font-semibold text-muted-foreground">{money(cartTotal, shop.currency)}</span>
+                </button>
+              )}
+              {!canPayNow && (
+                <p className="rounded-xl bg-secondary px-3 py-2.5 text-xs text-secondary-foreground">
+                  Online payment isn't set up for this shop yet — payment on delivery is available.
+                </p>
+              )}
+              {(shop.whatsappNumber || shop.telegramBotUsername) && (
+                <button type="button" onClick={() => setMode("choose")} className="pt-1 text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
+                  Back to order options
+                </button>
+              )}
+            </div>
+          </>
+        ) : mode === "app" && step === "details" ? (
+          <>
+            <SheetHeader className="px-0 pt-2 pb-2">
+              <SheetTitle className="font-heading">{deliveryMode === "paynow" ? "Almost there — your details" : "Where should we deliver?"}</SheetTitle>
             </SheetHeader>
             <div className="space-y-3 text-sm">
-              {/* payment method the shop offers */}
-              <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">
-                <strong className="text-foreground">Payment:</strong>{" "}
-                {payLabel
-                  ? `${payLabel}${checkout?.payment.feePercent != null ? ` (platform fee ${checkout.payment.feePercent}% included at checkout)` : ""} — you pay right here after the shop confirms your order.`
-                  : "Pay the shop directly — they will contact you to arrange payment on delivery or pickup."}
-              </p>
               <div className="grid gap-2">
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Phone number (e.g. +1 555 000 1234)" aria-label="Phone number" autoFocus />
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" aria-label="Your name" />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setContactType(contactType === "phone" ? "email" : "phone")}
-                    className="shrink-0 rounded-xl border-2 bg-card px-3.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
-                    aria-label="Switch between phone and email"
-                  >
-                    {contactType === "phone" ? "📱 Phone" : "✉️ Email"}
-                  </button>
-                  <Input
-                    value={contact}
-                    onChange={(e) => setContact(e.target.value)}
-                    inputMode={contactType === "phone" ? "tel" : "email"}
-                    placeholder={contactType === "phone" ? "+1 555 000 1234" : "you@example.com"}
-                    aria-label={contactType === "phone" ? "Phone number" : "Email address"}
-                  />
-                </div>
-                <p className="text-[11px] text-muted-foreground">Only your {contactType} is shared with {shop.name} — it represents your order.</p>
+                <p className="text-[11px] text-muted-foreground">We start with your phone number — {shop.name} uses it to reach you, and it remembers your address for next time.</p>
               </div>
-              <div className="flex items-center justify-between border-t pt-3">
-                <span className="text-muted-foreground">
-                  {cartCount} item{cartCount === 1 ? "" : "s"}
-                </span>
-                <span className="font-heading text-xl font-bold">{money(cartTotal, shop.currency)}</span>
-              </div>
-              <Button
-                className="w-full gap-2 text-white"
-                style={{ background: accent }}
-                disabled={busy || contact.trim().length < 5}
-                onClick={placeOrder}
-              >
-                {busy ? "Placing order…" : payLabel ? `Continue with ${payLabel}` : "Place order"}
+              <Button className="w-full text-white" style={{ background: accent }} disabled={busy || profileLoading || !contactOk} onClick={lookupProfile}>
+                {profileLoading ? "Checking for your saved address…" : deliveryMode === "paynow" ? "Continue to payment" : "Continue"}
               </Button>
-              <button type="button" onClick={() => setMode("choose")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
-                Back to order options
+              <button type="button" onClick={() => setStep("howto")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
+                Back
+              </button>
+            </div>
+          </>
+        ) : mode === "app" && step === "address" ? (
+          <>
+            <SheetHeader className="px-0 pt-2 pb-2">
+              <SheetTitle className="font-heading">Confirm your delivery address</SheetTitle>
+            </SheetHeader>
+            <div className="space-y-3 text-sm">
+              {profile?.address && (
+                <button
+                  onClick={() => {
+                    setAddress(profile.address);
+                    setStep("pay");
+                  }}
+                  className="flex w-full items-center gap-3 rounded-2xl border-2 border-canopy/50 bg-canopy/5 px-4 py-3.5 text-left transition-colors hover:bg-canopy/10"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-canopy text-canopy-foreground">
+                    <CheckCircle2 className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-bold uppercase tracking-wide text-canopy">Use your saved address{profile.orderCount > 1 ? ` (${profile.orderCount} orders)` : ""}</span>
+                    <span className="mt-0.5 block text-sm font-semibold leading-snug">{profile.address}</span>
+                  </span>
+                  <ArrowRight className="size-4 shrink-0 text-canopy" />
+                </button>
+              )}
+              <div className="grid gap-2">
+                <Label className="text-xs">{profile ? "Or enter a different address" : "Delivery address"}</Label>
+                <Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, area, landmark…" aria-label="Delivery address" autoFocus={!profile} />
+                <p className="text-[11px] text-muted-foreground">Delivering to {phone} — {shop.name} will call if they can't find you.</p>
+              </div>
+              <Button className="w-full text-white" style={{ background: accent }} disabled={busy || address.trim().length < 8} onClick={() => setStep("pay")}>
+                Continue
+              </Button>
+              <button type="button" onClick={() => setStep("details")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
+                Back
+              </button>
+            </div>
+          </>
+        ) : mode === "app" && step === "pay" ? (
+          <>
+            <SheetHeader className="px-0 pt-2 pb-2">
+              <SheetTitle className="font-heading">{deliveryMode === "paynow" ? "Pay now" : "Review & place order"}</SheetTitle>
+            </SheetHeader>
+            <div className="space-y-3 text-sm">
+              <div className="rounded-2xl border bg-background p-3.5">
+                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Deliver to</p>
+                <p className="mt-1 text-sm font-semibold leading-snug">{name.trim() || profile?.name || `Customer ${phone.replace(/[^0-9]/g, "").slice(-4)}`} · {phone}</p>
+                <p className="text-sm text-muted-foreground">{address || profile?.address}</p>
+              </div>
+              <div className="space-y-1.5">
+                {cartItems.map(({ product, qty }) => (
+                  <div key={product.id} className="flex items-center justify-between text-xs">
+                    <span className="truncate text-muted-foreground">{qty}× {product.name}</span>
+                    <span className="shrink-0 font-semibold">{money(product.price * qty, shop.currency)}</span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between border-t pt-2">
+                  <span className="font-bold">Total</span>
+                  <span className="font-heading text-lg font-bold">{money(cartTotal, shop.currency)}</span>
+                </div>
+              </div>
+              <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">
+                {deliveryMode === "paynow"
+                  ? `You'll pay ${money(cartTotal, shop.currency)} with ${payLabel} — ${shop.name} confirms your order and it's on its way.`
+                  : `Pay ${money(cartTotal, shop.currency)} in cash (or the shop's preferred way) when your order arrives.`}
+              </p>
+              <Button className="w-full gap-2 text-white" style={{ background: accent }} disabled={busy || !addressOk} onClick={placeOrder}>
+                {busy ? "Placing order…" : deliveryMode === "paynow" ? `Pay ${money(cartTotal, shop.currency)} with ${payLabel}` : `Place order · pay on delivery`}
+              </Button>
+              <button type="button" onClick={() => setStep("details")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
+                Back
               </button>
             </div>
           </>
@@ -827,7 +982,7 @@ function CheckoutSheet({
                   <span className="text-sm font-semibold text-muted-foreground">{money(cartTotal, shop.currency)}</span>
                 </a>
               )}
-              {inAppAvailable && (
+              {checkout?.siteOrdersEnabled !== false && cartCount > 0 && (
                 <button
                   onClick={() => setMode("app")}
                   className="flex items-center gap-3 rounded-2xl border-2 bg-card px-5 py-3.5 text-left font-heading text-sm font-bold shadow-chunky transition-transform hover:-translate-y-0.5"
@@ -837,14 +992,12 @@ function CheckoutSheet({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block">Order in the app</span>
-                    <span className="block text-xs font-medium text-muted-foreground">
-                      {payLabel ? `Pay with ${payLabel} right here` : "Pay the shop directly on delivery or pickup"}
-                    </span>
+                    <span className="block text-xs font-medium text-muted-foreground">Delivery or pay online — your address is remembered</span>
                   </span>
                   <span className="text-sm font-semibold text-muted-foreground">{money(cartTotal, shop.currency)}</span>
                 </button>
               )}
-              {!inAppAvailable && (
+              {checkout?.siteOrdersEnabled === false && (
                 <p className="rounded-xl bg-secondary px-3 py-2.5 text-xs text-secondary-foreground">
                   In-app ordering is being set up for this shop — order on {shop.whatsappNumber ? "WhatsApp" : "Telegram"} for now.
                 </p>

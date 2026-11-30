@@ -17,7 +17,7 @@ export async function GET() {
   const shop = await db.shop.findUnique({
     where: { id: ctx.shop.id },
     include: {
-      products: { orderBy: { sortOrder: "asc" } },
+      products: { where: { deletedAt: null }, orderBy: { sortOrder: "asc" } },
       agentProfile: true,
       flows: true,
       sheets: { include: { rows: true } },
@@ -27,7 +27,25 @@ export async function GET() {
   if (!shop) return jsonError("Shop not found.", 404);
   // Secrets never leave the server — clients get is-set flags instead.
   const { telegramBotToken: _t, telegramWebhookSecret: _s, waAccessToken: _at, waAppSecret: _as, whatsappVerifyToken: _vt, ...safeShop } = shop;
-  return Response.json({ shop: { ...safeShop, telegramTokenSet: Boolean(_t), whatsappTokenSet: Boolean(_at), waAppSecretSet: Boolean(_as), verifyTokenSet: Boolean(_vt) } });
+  return Response.json({
+    shop: {
+      ...safeShop,
+      telegramTokenSet: Boolean(_t),
+      whatsappTokenSet: Boolean(_at),
+      waAppSecretSet: Boolean(_as),
+      verifyTokenSet: Boolean(_vt),
+      // the images column is a JSON string — hand clients a real array
+      products: shop.products.map((p) => {
+        let images: string[] = [];
+        try {
+          const v = p.images ? JSON.parse(p.images) : [];
+          if (Array.isArray(v)) images = v.filter((x) => typeof x === "string");
+        } catch { /* keep [] */ }
+        if (p.imageUrl && !images.includes(p.imageUrl)) images.unshift(p.imageUrl);
+        return { ...p, images };
+      }),
+    },
+  });
 }
 
 export async function PATCH(req: Request) {

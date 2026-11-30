@@ -5,26 +5,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ProductEditor, type EditorProduct } from "@/components/product-editor";
 import { api, money } from "@/lib/client";
 import { toast } from "sonner";
-import { Boxes, Loader2, Minus, Plus, TriangleAlert, PackageCheck, PackageX } from "lucide-react";
+import { Boxes, Loader2, Minus, Plus, Search, SquarePen, Trash2, TriangleAlert, PackageCheck, PackageX } from "lucide-react";
 
 /**
- * Inventory — the stock side of the products. Whatever is listed on the mini
- * shop and known to the AI agent lives here: adjust counts, see what is low or
- * sold out. Every sale (agent chat order or in-app order) deducts stock here
- * automatically.
+ * Inventory — the stock side of the products, laid out like a POS back office:
+ * search + "Add product" at the top, one row per item with a live count you can
+ * step, plus edit and delete on every row. Whatever is listed here is what the
+ * mini shop sells and the AI agent knows; every sale reduces the counts.
  */
 
-type InvProduct = {
-  id: string;
-  name: string;
-  price: number;
-  stock: number;
-  category: string | null;
-  active: boolean;
-  imageUrl: string | null;
-};
+type InvProduct = EditorProduct;
 
 type Thresholds = { lowStockThreshold: number; maxImagesPerProduct: number; maxImageKb: number; siteOrdersEnabled: boolean };
 
@@ -34,6 +28,10 @@ export function InventoryView() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<InvProduct | "new" | null>(null);
+  const [deleting, setDeleting] = useState<InvProduct | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +74,28 @@ export function InventoryView() {
     await saveStock(p, String(next));
   }
 
+  async function confirmDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await api.del(`/api/products/${deleting.id}`);
+      toast.success(`${deleting.name} moved to the trash — an admin can restore it`);
+      setDeleting(null);
+      await load();
+    } catch {
+      toast.error("Could not delete the product");
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = products ?? [];
+    if (!q) return list;
+    return list.filter((p) => p.name.toLowerCase().includes(q) || (p.category ?? "").toLowerCase().includes(q));
+  }, [products, query]);
+
   const summary = useMemo(() => {
     const list = products ?? [];
     const low = list.filter((p) => p.active && p.stock > 0 && p.stock <= thresholds.lowStockThreshold).length;
@@ -90,14 +110,18 @@ export function InventoryView() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      {/* Heading + add product (POS-style toolbar) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-heading text-2xl font-bold">Inventory</h2>
           <p className="text-sm text-muted-foreground">What the shop sells — the mini shop and the AI agent both use these counts, and every sale reduces them.</p>
         </div>
+        <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setEditing("new")}>
+          <Plus className="size-4" /> Add product
+        </Button>
       </div>
 
-      {/* Summary */}
+      {/* Summary cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Card className="rounded-2xl border-2 shadow-chunky">
           <CardContent className="p-5">
@@ -129,18 +153,27 @@ export function InventoryView() {
         </Card>
       </div>
 
+      {/* Search */}
+      {products.length > 5 && (
+        <div className="relative max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products or categories…" className="bg-card pl-9" aria-label="Search inventory" />
+        </div>
+      )}
+
       {/* Stock table */}
-      {products.length > 0 ? (
+      {filtered.length > 0 ? (
         <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
           <div className="hidden items-center gap-3 border-b bg-secondary/60 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground sm:flex">
             <div className="size-11 shrink-0" aria-hidden="true" />
             <p className="min-w-0 flex-1">Product</p>
             <p className="w-24 shrink-0 text-right">Price</p>
             <p className="w-44 shrink-0 text-center">In stock</p>
-            <p className="w-24 shrink-0" />
+            <p className="w-24 shrink-0">Status</p>
+            <p className="w-[74px] shrink-0 text-right">Actions</p>
           </div>
           <div className="divide-y">
-            {products.map((p) => {
+            {filtered.map((p) => {
               const low = p.stock > 0 && p.stock <= thresholds.lowStockThreshold;
               const out = p.stock === 0;
               return (
@@ -173,14 +206,22 @@ export function InventoryView() {
                       <Plus className="size-3.5" />
                     </Button>
                   </div>
-                  <div className="w-24 shrink-0 text-right">
+                  <div className="w-24 shrink-0">
                     {out ? (
                       <Badge className="rounded-full bg-destructive/15 text-destructive">Sold out</Badge>
                     ) : low ? (
                       <Badge className="rounded-full bg-marigold text-marigold-foreground dark:bg-marigold/20 dark:text-marigold">Low</Badge>
                     ) : (
-                      <Badge variant="outline" className="rounded-full text-canopy border-transparent bg-canopy/10 dark:text-canopy">In stock</Badge>
+                      <Badge variant="outline" className="rounded-full border-transparent bg-canopy/10 text-canopy dark:text-canopy">In stock</Badge>
                     )}
+                  </div>
+                  <div className="flex w-[74px] shrink-0 items-center justify-end gap-1">
+                    <Button variant="outline" size="icon" className="size-8 bg-card" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)}>
+                      <SquarePen className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="size-8 text-destructive hover:bg-destructive/10 hover:text-destructive" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}>
+                      <Trash2 className="size-3.5" />
+                    </Button>
                   </div>
                 </div>
               );
@@ -190,9 +231,34 @@ export function InventoryView() {
       ) : (
         <div className="rounded-3xl border-2 border-dashed py-12 text-center">
           <Boxes className="mx-auto size-8 text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">No products yet — add them in the shop builder.</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {query ? "Nothing matches that search." : "No products yet — press “Add product” to create your first one."}
+          </p>
         </div>
       )}
+
+      {/* Add / edit product */}
+      <ProductEditor
+        editing={editing}
+        currency={currency}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          void load();
+        }}
+      />
+
+      {/* Delete confirmation — moves to the platform trash */}
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title={`Delete ${deleting?.name ?? "product"}?`}
+        description="The product disappears from the mini shop and the agent's catalog. It moves to the platform trash — not destroyed — so an admin can restore it."
+        confirmLabel={deleteBusy ? "Deleting…" : "Delete product"}
+        tone="destructive"
+        busy={deleteBusy}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

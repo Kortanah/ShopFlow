@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
 
-const ACCENT_HEX: Record<string, string> = { marigold: "#f1a33c", canopy: "#0d5c3f", terracotta: "#a4603a" };
+import { accentHex } from "@/lib/accents";
 
 /**
  * Per-shop PWA webmanifest so each mini shop is installable ("download the shop").
@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
   const shop = await db.shop.findUnique({ where: { slug }, select: { name: true, slug: true, accent: true, logoUrl: true, published: true } });
   if (!shop || !shop.published) return Response.json({ error: "Shop not found" }, { status: 404 });
 
-  const themeColor = ACCENT_HEX[shop.accent] ?? ACCENT_HEX.marigold;
+  const themeColor = accentHex(shop.accent);
   // Windows (Edge) and Android both prefer an explicit "any" + "maskable" pair.
   // The shop logo ships as purpose "any" AND "maskable" (it fills its square, so
   // a maskable variant is provided), with the ShopFlow mark as safe fallback.
