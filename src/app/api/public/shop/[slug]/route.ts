@@ -36,6 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       hours: shop.hours,
       logoUrl: shop.logoUrl,
       bannerUrl: shop.bannerUrl,
+      country: shop.country,
       whatsappNumber: shop.whatsappEnabled && shop.whatsappStatus === "connected" ? shop.whatsappNumber : null,
       whatsappEnabled: shop.whatsappEnabled,
       telegramBotUsername: shop.telegramEnabled && shop.telegramStatus === "connected" ? shop.telegramBotUsername : null,

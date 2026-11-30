@@ -61,6 +61,9 @@ model Shop {
   hours                 String?
   logoUrl               String? // uploaded logo, used across the mini shop + PWA icon
   bannerUrl             String? // header cover image on the mini shop (Facebook-style banner)
+  paystackSecret        String? // owner's OWN Paystack secret key (encrypted) — direct payments, bypass the platform ledger
+  paystackPublic        String? // owner's own Paystack public key (not sensitive)
+  payoutDetails         String? // how the shop wants withdrawals sent (JSON: bank / mobile money), set in Settings
   whatsappNumber        String?
   whatsappStatus        String    @default("disconnected") // disconnected | pending | connected
   whatsappEnabled       Boolean   @default(true) // show the WhatsApp button on the mini shop
@@ -99,6 +102,8 @@ model Shop {
   outbound      OutboundMessage[]
   deletedAt     DateTime?
   customers     Customer[]
+  ledgerEntries LedgerEntry[]
+  withdrawals   Withdrawal[]
 }
 
 model Product {
@@ -208,10 +213,13 @@ model Order {
   paymentStatus   String        @default("unpaid") // unpaid | processing | paid | failed
   deliveryMode    String        @default("none") // none | delivery | paynow
   deliveryAddress String? // where to deliver (captured at checkout)
+  paystackRef     String? // Paystack transaction reference (pay-now orders)
+  paidAt          DateTime? // when the payment was confirmed (Paystack)
   note            String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime?
+  ledgerEntries   LedgerEntry[]
 
   @@index([shopId, status, createdAt])
 }
@@ -234,6 +242,42 @@ model ChannelEvent {
 }
 
 // ── Platform settings (developer/admin controlled) ──────────────────────────
+
+// Every platform-collected movement of money for a shop, one row per event.
+// sale   = a customer paid via the platform's Paystack (+gross)
+// fee    = the platform's cut on that sale (−fee)
+// payout = a withdrawal was processed and sent to the shop (−amount)
+// Balance for a shop = SUM(amount) − SUM(pending withdrawal requests).
+model LedgerEntry {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orderId   String?
+  order     Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type      String // sale | fee | payout | adjustment
+  amount    Float // signed: positive credits the shop's balance, negative debits it
+  currency  String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([shopId, createdAt])
+}
+
+// A shop calling for its money: admin reviews, sends it, marks it done.
+model Withdrawal {
+  id          String    @id @default(cuid())
+  shopId      String
+  shop        Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  amount      Float
+  currency    String
+  status      String    @default("pending") // pending | paid | rejected
+  details     String? // payout instructions snapshot (bank / mobile money), JSON
+  adminNote   String?
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([shopId, status])
+}
 
 // Customers captured at checkout — one per shop+phone, so returning buyers
 // can reuse their saved address instead of retyping it.

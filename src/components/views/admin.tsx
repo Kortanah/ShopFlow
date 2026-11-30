@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError, money, timeAgo } from "@/lib/client";
 import { slugifySubdomain, validateSubdomain } from "@/lib/channels";
@@ -17,8 +18,7 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle,
-} from "lucide-react";
+  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle, Banknote } from "lucide-react";
 import { AI_PRESETS } from "@/lib/ai-providers";
 import { GATEWAY_PRESETS } from "@/lib/gateways";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -60,6 +60,7 @@ const ADMIN_TABS = [
   { key: "ai", label: "AI model", icon: Bot },
   { key: "meta", label: "Meta app", icon: AppWindow },
   { key: "gateways", label: "Integrations", icon: KeyRound },
+  { key: "payouts", label: "Payouts", icon: Banknote },
   { key: "events", label: "Events", icon: Activity },
   { key: "data", label: "Data", icon: Package },
   { key: "trash", label: "Trash", icon: Trash2 },
@@ -202,6 +203,7 @@ export function AdminView() {
             <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
             <TabsContent value="meta"><MetaTab /></TabsContent>
             <TabsContent value="gateways"><GatewaysTab /></TabsContent>
+            <TabsContent value="payouts"><PayoutsTab /></TabsContent>
             <TabsContent value="events"><EventsTab /></TabsContent>
             <TabsContent value="data"><DataTab /></TabsContent>
             <TabsContent value="trash"><TrashTab /></TabsContent>
@@ -1674,6 +1676,149 @@ function PlatformTab() {
       <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy}>
         {busy ? <Loader2 className="size-4 animate-spin" /> : "Save platform settings"}
       </Button>
+    </div>
+  );
+}
+
+/* ── Payouts: platform-collected money per shop + the withdrawal queue ── */
+
+type PayoutsData = {
+  gateway: { provider: string; label: string; feePercent: number | null } | null;
+  shops: { id: string; name: string; slug: string; currency: string; usePlatformPayments: boolean; salesGross: number; fees: number; balance: number; pending: number; owed: number }[];
+  withdrawals: { id: string; shop: string; slug: string; amount: number; currency: string; status: string; details: { bankName?: string; accountNumber?: string; accountName?: string; mobileMoney?: string; note?: string } | null; adminNote: string | null; createdAt: string; processedAt: string | null }[];
+};
+
+function PayoutsTab() {
+  const [data, setData] = useState<PayoutsData | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.get<PayoutsData>("/api/admin/payouts"));
+    } catch {
+      toast.error("Could not load payouts");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function act(id: string, action: "paid" | "rejected") {
+    setBusy(id);
+    try {
+      await api.post("/api/admin/payouts", { id, action, note: action === "rejected" ? "Rejected by admin" : "" });
+      toast.success(action === "paid" ? "Marked paid — the ledger entry drops the shop's balance" : "Rejected — the amount returns to the shop's balance");
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not update the withdrawal");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!data) return <div className="grid h-48 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
+
+  const pending = data.withdrawals.filter((w) => w.status === "pending");
+  const processed = data.withdrawals.filter((w) => w.status !== "pending");
+  const collected = data.shops.reduce((sum, s) => sum + s.salesGross, 0);
+  const owedTotal = data.shops.reduce((sum, s) => sum + s.owed, 0);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="font-heading text-lg font-bold">Payouts</h3>
+        <p className="text-sm text-muted-foreground">
+          {data.gateway ? `Payments collected with the platform's ${data.gateway.label || data.gateway.provider}${data.gateway.feePercent ? ` (fee ${data.gateway.feePercent}%` : ""})` : "No payment gateway is active yet"} — shops withdraw what's owed to them here.
+        </p>
+      </div>
+
+      {/* Totals */}
+      <div className="grid grid-cols-3 gap-4">
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Collected (gross)</p>
+          <p className="mt-1 font-heading text-xl font-bold">{money(collected, "USD")}</p>
+        </Card>
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Owed to shops now</p>
+          <p className="mt-1 font-heading text-xl font-bold">{money(owedTotal, "USD")}</p>
+        </Card>
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Withdrawal requests</p>
+          <p className="mt-1 font-heading text-xl font-bold">{pending.length}</p>
+        </Card>
+      </div>
+
+      {/* Per-shop balances */}
+      <div className="overflow-x-auto rounded-3xl border-2 bg-card shadow-chunky">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-secondary/60">
+              <TableHead>Shop</TableHead>
+              <TableHead className="text-right">Sales</TableHead>
+              <TableHead className="text-right">Fees</TableHead>
+              <TableHead className="text-right">Pending</TableHead>
+              <TableHead className="text-right">Available</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.shops.filter((s) => s.salesGross > 0 || s.pending > 0 || s.usePlatformPayments).map((s) => (
+              <TableRow key={s.id}>
+                <TableCell>
+                  <p className="font-bold">{s.name}</p>
+                  <p className="text-xs text-muted-foreground">{s.usePlatformPayments ? "platform payments on" : "own Paystack"}</p>
+                </TableCell>
+                <TableCell className="text-right">{money(s.salesGross, s.currency)}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{s.fees ? money(s.fees, s.currency) : "—"}</TableCell>
+                <TableCell className="text-right">{s.pending ? money(s.pending, s.currency) : "—"}</TableCell>
+                <TableCell className="text-right font-heading font-bold">{money(s.owed, s.currency)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+
+      {/* Withdrawal queue */}
+      <div className="space-y-3">
+        <h4 className="font-heading text-base font-bold">Withdrawal requests</h4>
+        {pending.length === 0 && <p className="rounded-2xl border-2 border-dashed px-4 py-6 text-center text-sm text-muted-foreground">Nothing waiting — all requests processed.</p>}
+        {pending.map((w) => (
+          <div key={w.id} className="rounded-2xl border-2 bg-card p-4 shadow-chunky">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-heading text-base font-bold">{w.shop} — {money(w.amount, w.currency)}</p>
+                <p className="text-xs text-muted-foreground">Requested {timeAgo(w.createdAt)}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={busy === w.id} onClick={() => act(w.id, "paid")}>
+                  <Banknote className="size-3.5" /> Mark paid
+                </Button>
+                <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" disabled={busy === w.id} onClick={() => act(w.id, "rejected")}>
+                  Reject
+                </Button>
+              </div>
+            </div>
+            {w.details && (
+              <div className="mt-2.5 rounded-xl border bg-background px-3 py-2 text-xs">
+                {w.details.bankName && <p><span className="font-bold">Bank:</span> {w.details.bankName} · {w.details.accountNumber ?? ""} {w.details.accountName ? `(${w.details.accountName})` : ""}</p>}
+                {w.details.mobileMoney && <p><span className="font-bold">Mobile money:</span> {w.details.mobileMoney}</p>}
+                {w.details.note && <p className="mt-0.5 text-muted-foreground">{w.details.note}</p>}
+              </div>
+            )}
+          </div>
+        ))}
+        {processed.length > 0 && (
+          <div className="rounded-2xl border bg-card px-4 py-3">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">Processed recently</p>
+            {processed.slice(0, 8).map((w) => (
+              <div key={w.id} className="flex items-center justify-between border-t py-1.5 text-sm first:border-t-0">
+                <span>{w.shop} · {money(w.amount, w.currency)}</span>
+                <span className={`text-xs font-bold ${w.status === "paid" ? "text-canopy" : "text-destructive"}`}>{w.status === "paid" ? "paid" : "rejected"} · {timeAgo(w.processedAt ?? w.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

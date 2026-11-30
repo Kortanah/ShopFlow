@@ -10,10 +10,12 @@ import { api, money } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { LogoMark } from "@/components/brand";
 import { accentHex } from "@/lib/accents";
+import { CountrySelect } from "@/components/ui/country-select";
+import { COUNTRIES, countryByIso } from "@/lib/locale";
 import { toast } from "sonner";
 import {
   ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Clock, CreditCard, Download,
-  MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, Smartphone, X,
+  Loader2, MapPin, MessageCircle, Minus, Plus, Send, ShoppingBag, Smartphone, X, XCircle,
 } from "lucide-react";
 
 type PublicShop = {
@@ -25,6 +27,7 @@ type PublicShop = {
   hours: string | null;
   logoUrl: string | null;
   bannerUrl: string | null;
+  country: string | null;
   whatsappNumber: string | null;
   whatsappEnabled: boolean;
   telegramBotUsername: string | null;
@@ -45,8 +48,9 @@ type PublicProduct = {
 type CheckoutInfo = {
   shopName: string;
   currency: string;
+  country: string | null;
   siteOrdersEnabled: boolean;
-  payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null };
+  payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null; paystackAvailable: boolean };
 };
 
 export function MiniShopView({ slug: slugParam }: { slug: string }) {
@@ -63,7 +67,8 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [detail, setDetail] = useState<PublicProduct | null>(null);
-  const [checkoutMode, setCheckoutMode] = useState<"choose" | "app" | "done" | null>(null);
+  const [checkoutMode, setCheckoutMode] = useState<"choose" | "app" | "done" | "verify" | null>(null);
+  const [verifyRef, setVerifyRef] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<{ ref: string; total: number; message: string } | null>(null);
   const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [installHint, setInstallHint] = useState(false);
@@ -73,6 +78,22 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   // Tracks which cart key has been (re)loaded, so the persist effect never
   // writes the previous shop's cart — or an empty one — under a new key.
   const loadedKey = useRef<string | null>(null);
+  // Coming back from Paystack: /s/<slug>?pay=<reference> — confirm the charge
+  // once, then clean the URL so a refresh doesn't re-verify.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get("pay");
+    if (ref) {
+      setVerifyRef(ref);
+      setCheckoutMode("verify");
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("pay");
+        window.history.replaceState({}, "", url.pathname + url.hash + url.search);
+      } catch { /* older browsers */ }
+    }
+  }, []);
+
   useEffect(() => {
     let alive = true;
     const t = setTimeout(() => {
@@ -513,6 +534,7 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
         clearCart={() => setCart({})}
         waOrderLink={waOrderLink}
         telegramLink={telegramLink}
+        verifyRef={verifyRef}
       />
 
       {/* Product detail — big view with swipeable photo gallery */}
@@ -692,9 +714,11 @@ function CheckoutSheet({
   clearCart,
   waOrderLink,
   telegramLink,
+  verifyRef,
 }: {
-  mode: "choose" | "app" | "done" | null;
-  setMode: (m: "choose" | "app" | "done" | null) => void;
+  mode: "choose" | "app" | "done" | "verify" | null;
+  setMode: (m: "choose" | "app" | "done" | "verify" | null) => void;
+  verifyRef?: string | null;
   accent: string;
   shop: PublicShop;
   cartItems: { product: PublicProduct; qty: number }[];
@@ -707,18 +731,26 @@ function CheckoutSheet({
   waOrderLink: () => string;
   telegramLink: () => string;
 }) {
-  type Step = "howto" | "details" | "address" | "pay";
+  type Step = "howto" | "details" | "address" | "pay" | "redirect";
   const [step, setStep] = useState<Step>("howto");
   const [deliveryMode, setDeliveryMode] = useState<"delivery" | "paynow">("delivery");
-  const [phone, setPhone] = useState("");
+  const [countryIso, setCountryIso] = useState<string>("");
+  const [phone, setPhone] = useState(""); // national digits only — the dial code comes from the country picker
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [profile, setProfile] = useState<SavedProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const payLabel = checkout?.payment.kind === "platform" ? checkout.payment.providerLabel : null;
-  const canPayNow = checkout?.payment.kind === "platform";
+  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
+  const [verifyState, setVerifyState] = useState<"checking" | "paid" | "failed">("checking");
+  const [verifyMessage, setVerifyMessage] = useState("");
+  const payLabel = checkout?.payment.paystackAvailable ? "Paystack" : null;
+  const canPayNow = checkout?.payment.paystackAvailable === true;
   const custKey = `sf-cust-${shop.slug}`;
+  const ccKey = `sf-phone-cc-${shop.slug}`;
+  const dial = countryByIso(countryIso)?.dial ?? "";
+  const phoneDigits = phone.replace(/[^0-9]/g, "").slice(0, 12);
+  const fullPhone = dial ? `+${dial}${phoneDigits}` : phoneDigits;
 
   // reset the journey every time the sheet opens
   useEffect(() => {
@@ -728,28 +760,95 @@ function CheckoutSheet({
       setOrderResult(null);
       try {
         setPhone(window.localStorage.getItem(custKey) ?? "");
+        setCountryIso(window.localStorage.getItem(ccKey) ?? shop.country ?? "GH");
       } catch {
         setPhone("");
+        setCountryIso(shop.country ?? "GH");
       }
     }
-  }, [mode, custKey, setOrderResult]);
+  }, [mode, custKey, ccKey, setOrderResult, shop.country]);
 
-  /** Look up the saved profile as soon as the phone looks complete enough. */
+  // default the country code from the visitor's IP — fall back to the shop's own country
+  useEffect(() => {
+    if (mode !== "app" || countryIso) return;
+    let dead = false;
+    (async () => {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 3000);
+        const res = await fetch("https://ipapi.co/json/", { signal: ctrl.signal });
+        clearTimeout(t);
+        const data = (await res.json()) as { country_code?: string };
+        const iso = (data.country_code ?? "").toUpperCase();
+        if (!dead && iso && COUNTRIES.some((c) => c.iso2 === iso)) {
+          setCountryIso(iso);
+          try {
+            window.localStorage.setItem(ccKey, iso);
+          } catch { /* private browsing */ }
+        }
+      } catch {
+        // offline / blocked — the shop's country stays as the default
+      }
+    })();
+    return () => {
+      dead = true;
+    };
+  }, [mode, countryIso, ccKey]);
+
+  // returning from Paystack (?pay=<reference>): confirm the charge once, up front
+  useEffect(() => {
+    if (mode !== "verify" || !verifyRef) return;
+    let dead = false;
+    setVerifyState("checking");
+    (async () => {
+      try {
+        const res = await api.get<{ ok: boolean; paid: boolean; message: string; total?: number }>(
+          `/api/public/shop/${shop.slug}/pay/verify?reference=${encodeURIComponent(verifyRef)}`
+        );
+        if (dead) return;
+        setVerifyMessage(res.message);
+        if (res.paid) {
+          setVerifyState("paid");
+          setOrderResult({ ref: verifyRef.slice(-6).toUpperCase(), total: res.total ?? cartTotal, message: res.message });
+          setMode("done");
+        } else {
+          setVerifyState("failed");
+        }
+      } catch (e) {
+        if (dead) return;
+        setVerifyState("failed");
+        setVerifyMessage(e instanceof Error ? e.message : "We couldn't confirm that payment — contact the shop.");
+      }
+    })();
+    return () => {
+      dead = true;
+    };
+  }, [mode, verifyRef, shop.slug, setMode, setOrderResult, cartTotal]);
+
+  /** Check the phone looks like a real number before moving on. */
+  function phoneOk(): string | null {
+    if (phoneDigits.length < 7 || phoneDigits.length > 12) return "Enter a phone number with 7–12 digits after the country code";
+    if (/^(\d)\1+$/.test(phoneDigits)) return "That phone number doesn't look real";
+    return null;
+  }
+
+  /** Look up the saved profile once the phone passes validation. */
   async function lookupProfile() {
-    const digits = phone.replace(/[^0-9]/g, "");
-    if (digits.length < 7) {
-      toast.error("Enter your phone number — it's how the shop reaches you");
+    const problem = phoneOk();
+    if (problem || !fullPhone.startsWith("+")) {
+      toast.error(problem ?? "Pick a country code for your number");
       return;
     }
     setProfileLoading(true);
     try {
       const res = await api.get<{ profile: SavedProfile | null }>(
-        `/api/public/shop/${shop.slug}/customer?phone=${encodeURIComponent(phone.trim())}`
+        `/api/public/shop/${shop.slug}/customer?phone=${encodeURIComponent(fullPhone)}`
       );
       setProfile(res.profile); // null for a fresh buyer — the address step adapts
       setStep("address");
       try {
-        window.localStorage.setItem(custKey, phone.trim());
+        window.localStorage.setItem(custKey, fullPhone);
+        window.localStorage.setItem(ccKey, countryIso);
       } catch { /* private browsing */ }
     } catch {
       setProfile(null);
@@ -762,16 +861,26 @@ function CheckoutSheet({
   async function placeOrder() {
     setBusy(true);
     try {
-      const res = await api.post<{ ok: boolean; order: { ref: string; total: number }; payment: { message: string } }>(
+      const res = await api.post<{ ok: boolean; order: { ref: string; total: number }; payment: { kind?: string; message: string; authorizationUrl?: string } }>(
         `/api/public/shop/${shop.slug}/order`,
         {
           items: cartItems.map(({ product, qty }) => ({ productId: product.id, qty })),
           customerName: name.trim() || profile?.name || undefined,
-          contact: phone.trim(),
+          contact: fullPhone,
           deliveryMode,
           address: deliveryMode === "delivery" ? (profile && address.trim() === profile.address ? profile.address : address.trim()) : undefined,
         }
       );
+      if (res.payment.kind === "paystack" && res.payment.authorizationUrl) {
+        // hand the customer to Paystack — the order is already reserved
+        setRedirectUrl(res.payment.authorizationUrl);
+        setOrderResult({ ref: res.order.ref, total: res.order.total, message: res.payment.message });
+        setStep("redirect");
+        setTimeout(() => {
+          window.location.href = res.payment.authorizationUrl!;
+        }, 1400);
+        return;
+      }
       setOrderResult({ ref: res.order.ref, total: res.order.total, message: res.payment.message });
       clearCart();
       setMode("done");
@@ -782,12 +891,12 @@ function CheckoutSheet({
     }
   }
 
-  const contactOk = phone.replace(/[^0-9]/g, "").length >= 7;
+  const contactOk = Boolean(dial) && phoneOk() === null;
   const addressOk = deliveryMode === "paynow" || (profile ? (address.trim().length >= 8 || Boolean(profile.address)) : address.trim().length >= 8);
 
   return (
     <Sheet open={mode !== null} onOpenChange={(o) => !o && setMode(null)}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88vh] max-w-3xl overflow-y-auto rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
+      <SheetContent side="bottom" className="mx-auto max-h-[92vh] max-w-3xl overflow-y-auto rounded-t-3xl sm:bottom-4 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:rounded-3xl">
         {mode === "done" && orderResult ? (
           <>
             <SheetHeader className="px-0 pt-2 pb-2">
@@ -865,13 +974,36 @@ function CheckoutSheet({
             </SheetHeader>
             <div className="space-y-3 text-sm">
               <div className="grid gap-2">
-                <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Phone number (e.g. +1 555 000 1234)" aria-label="Phone number" autoFocus />
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" aria-label="Your name" />
+                <div className="flex gap-2">
+                  {/* Country code — defaults to the visitor's country, pick another any time */}
+                  <CountrySelect compact value={countryIso} onChange={(iso) => setCountryIso(iso)} />
+                  <div className="relative flex-1">
+                    {dial && <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">+{dial}</span>}
+                    <Input
+                      value={phoneDigits}
+                      onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, "").slice(0, 12))}
+                      inputMode="tel"
+                      placeholder="555 000 1234"
+                      className="h-12 text-base font-semibold"
+                      aria-label="Phone number"
+                      autoFocus
+                    />
+                  </div>
+                </div>
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" className="h-12 text-base" aria-label="Your name" />
+                {phoneDigits.length >= 7 && dial && (
+                  <p className="text-[11px] font-semibold text-muted-foreground">
+                    Your number: <span className="font-mono">{fullPhone}</span> — we check it before you continue.
+                  </p>
+                )}
                 <p className="text-[11px] text-muted-foreground">We start with your phone number — {shop.name} uses it to reach you, and it remembers your address for next time.</p>
               </div>
-              <Button className="w-full text-white" style={{ background: accent }} disabled={busy || profileLoading || !contactOk} onClick={lookupProfile}>
+              <Button className="h-12 w-full text-base font-bold text-white" style={{ background: accent }} disabled={busy || profileLoading || !contactOk} onClick={lookupProfile}>
                 {profileLoading ? "Checking for your saved address…" : deliveryMode === "paynow" ? "Continue to payment" : "Continue"}
               </Button>
+              {!contactOk && phoneDigits.length >= 1 && (
+                <p className="text-center text-[11px] font-semibold text-destructive">{phoneOk() ?? "Pick a country code"}</p>
+              )}
               <button type="button" onClick={() => setStep("howto")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
                 Back
               </button>
@@ -904,9 +1036,9 @@ function CheckoutSheet({
               <div className="grid gap-2">
                 <Label className="text-xs">{profile ? "Or enter a different address" : "Delivery address"}</Label>
                 <Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, area, landmark…" aria-label="Delivery address" autoFocus={!profile} />
-                <p className="text-[11px] text-muted-foreground">Delivering to {phone} — {shop.name} will call if they can't find you.</p>
+                <p className="text-[11px] text-muted-foreground">Delivering to <span className="font-mono">{fullPhone}</span> — {shop.name} will call if they can't find you.</p>
               </div>
-              <Button className="w-full text-white" style={{ background: accent }} disabled={busy || address.trim().length < 8} onClick={() => setStep("pay")}>
+              <Button className="h-12 w-full text-base font-bold text-white" style={{ background: accent }} disabled={busy || address.trim().length < 8} onClick={() => setStep("pay")}>
                 Continue
               </Button>
               <button type="button" onClick={() => setStep("details")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
@@ -922,7 +1054,7 @@ function CheckoutSheet({
             <div className="space-y-3 text-sm">
               <div className="rounded-2xl border bg-background p-3.5">
                 <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Deliver to</p>
-                <p className="mt-1 text-sm font-semibold leading-snug">{name.trim() || profile?.name || `Customer ${phone.replace(/[^0-9]/g, "").slice(-4)}`} · {phone}</p>
+                <p className="mt-1 text-sm font-semibold leading-snug">{name.trim() || profile?.name || `Customer ${phoneDigits.slice(-4)}`} · <span className="font-mono">{fullPhone}</span></p>
                 <p className="text-sm text-muted-foreground">{address || profile?.address}</p>
               </div>
               <div className="space-y-1.5">
@@ -942,12 +1074,49 @@ function CheckoutSheet({
                   ? `You'll pay ${money(cartTotal, shop.currency)} with ${payLabel} — ${shop.name} confirms your order and it's on its way.`
                   : `Pay ${money(cartTotal, shop.currency)} in cash (or the shop's preferred way) when your order arrives.`}
               </p>
-              <Button className="w-full gap-2 text-white" style={{ background: accent }} disabled={busy || !addressOk} onClick={placeOrder}>
+              <Button className="h-12 w-full gap-2 text-base font-bold text-white" style={{ background: accent }} disabled={busy || !addressOk} onClick={placeOrder}>
                 {busy ? "Placing order…" : deliveryMode === "paynow" ? `Pay ${money(cartTotal, shop.currency)} with ${payLabel}` : `Place order · pay on delivery`}
               </Button>
               <button type="button" onClick={() => setStep("details")} className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground">
                 Back
               </button>
+            </div>
+          </>
+        ) : mode === "app" && step === "redirect" ? (
+          <>
+            <SheetHeader className="px-0 pt-2 pb-2">
+              <SheetTitle className="flex items-center gap-2 font-heading">
+                <Loader2 className="size-5 animate-spin" /> Taking you to {payLabel}…
+              </SheetTitle>
+            </SheetHeader>
+            <div className="space-y-3 text-sm">
+              <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">{orderResult?.message}</p>
+              <p className="text-xs text-muted-foreground">
+                If nothing happens in a few seconds,{" "}
+                <a className="font-bold underline" href={redirectUrl || "#"}>
+                  tap here to pay
+                </a>
+                .
+              </p>
+            </div>
+          </>
+        ) : mode === "verify" ? (
+          <>
+            <SheetHeader className="px-0 pt-2 pb-2">
+              <SheetTitle className="flex items-center gap-2 font-heading">
+                {verifyState === "checking" && <Loader2 className="size-5 animate-spin" />}
+                {verifyState === "paid" && <CheckCircle2 className="size-5 text-canopy" />}
+                {verifyState === "failed" && <XCircle className="size-5 text-destructive" />}
+                {verifyState === "checking" ? "Confirming your payment…" : verifyState === "paid" ? "Payment confirmed" : "Payment not confirmed yet"}
+              </SheetTitle>
+            </SheetHeader>
+            <div className="space-y-3 text-sm">
+              <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">{verifyMessage}</p>
+              {verifyState !== "checking" && (
+                <Button className="h-12 w-full text-base font-bold text-white" style={{ background: accent }} onClick={() => setMode(null)}>
+                  {verifyState === "paid" ? "Keep browsing" : "Close"}
+                </Button>
+              )}
             </div>
           </>
         ) : (

@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/auth";
-import { gatewayPreset } from "@/lib/gateways";
 import { getPlatformSettings } from "@/lib/platform-settings";
+import { resolvePaystackKeys } from "@/lib/pay";
+import { initTransaction } from "@/lib/paystack";
+import { randomUUID } from "crypto";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -47,16 +49,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 
   const customerName = String(body?.customerName ?? "").trim() || `Customer ${digits.slice(-4)}`;
 
-  // ── payment: the platform gateway when the shop opted in ──
-  const active = shop.usePlatformPayments
-    ? await db.gatewayConfig.findFirst({ where: { kind: "payment", isActive: true } })
-    : null;
-  if (deliveryMode === "paynow" && !active) {
+  // ── payment: Paystack "on behalf of" the shop (platform ledger) or the
+  //    shop's own Paystack (direct) — delivery orders skip this entirely ──
+  const paystack = deliveryMode === "paynow" ? await resolvePaystackKeys(shop.id, shop.usePlatformPayments) : null;
+  if (deliveryMode === "paynow" && !paystack) {
     return jsonError("Online payment isn't available for this shop yet — choose payment on delivery.", 409);
   }
-  const providerLabel = active ? active.label || (gatewayPreset("payment", active.provider)?.label ?? active.provider) : null;
-  const paymentMethod = deliveryMode === "paynow" && active ? `platform:${active.provider}` : "on_delivery";
-  const paymentStatus = deliveryMode === "paynow" && active ? "processing" : "unpaid";
+  const paystackRef = paystack ? `SFS-${randomUUID().slice(0, 8).toUpperCase()}` : null;
+  const paymentMethod = deliveryMode === "paynow" && paystack ? `paystack:${paystack.scope}` : "on_delivery";
+  const paymentStatus = deliveryMode === "paynow" && paystack ? "processing" : "unpaid";
+  const providerLabel = paystack?.scope === "platform" ? "Paystack (ShopFlow)" : paystack ? "Paystack" : null;
 
   // ── validate items against the live catalog (prices come from the DB only) ──
   const rawItems = Array.isArray(body?.items) ? (body.items as OrderItemInput[]) : [];
@@ -111,6 +113,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
           paymentStatus,
           deliveryMode,
           deliveryAddress: deliveryMode === "delivery" ? address : null,
+          paystackRef,
           note,
         },
       });
@@ -134,21 +137,43 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     });
   }
 
+  // ── pay now: start the Paystack charge and send the customer to it ──
+  if (paystack && paystackRef) {
+    const origin = new URL(req.url).origin;
+    try {
+      const init = await initTransaction({
+        secretKey: paystack.secretKey,
+        email: `${digits}@pay.shopflow.app`,
+        amountMinor: Math.round(result.total * 100),
+        currency: shop.currency,
+        reference: paystackRef,
+        callbackUrl: `${origin}/s/${slug}?pay=${paystackRef}`,
+        metadata: { orderId: result.id, shop: shop.name, phone: contact, deliveryAddress: address || null },
+      });
+      return Response.json({
+        ok: true,
+        order: { id: result.id, ref: result.id.slice(-6).toUpperCase(), total: result.total, paymentStatus: result.paymentStatus },
+        payment: {
+          kind: "paystack" as const,
+          providerLabel,
+          authorizationUrl: init.authorizationUrl,
+          reference: paystackRef,
+          message: `Redirecting you to Paystack to pay ${result.total.toFixed(2)} ${shop.currency} — your order is reserved.`,
+        },
+      });
+    } catch (e) {
+      // the order stays "processing" — the owner sees it and can follow up by phone
+      return jsonError(e instanceof Error ? e.message : "Could not start the payment — the shop will contact you.", 502);
+    }
+  }
+
   return Response.json({
     ok: true,
     order: { id: result.id, ref: result.id.slice(-6).toUpperCase(), total: result.total, paymentStatus: result.paymentStatus },
-    payment:
-      deliveryMode === "paynow" && active
-        ? {
-            kind: "platform" as const,
-            providerLabel,
-            feePercent: active.feePercent ?? null,
-            message: `Order ${result.id.slice(-6).toUpperCase()} is in — pay with ${providerLabel}. ${shop.name} confirms your order and it's on its way.`,
-          }
-        : {
-            kind: "direct" as const,
-            providerLabel: null,
-            message: `Order ${result.id.slice(-6).toUpperCase()} is in. ${shop.name} will deliver to your address — payment is collected on delivery.`,
-          },
+    payment: {
+      kind: "direct" as const,
+      providerLabel: null,
+      message: `Order ${result.id.slice(-6).toUpperCase()} is in. ${shop.name} will deliver to your address — payment is collected on delivery.`,
+    },
   });
 }

@@ -9,7 +9,9 @@ import { useSession } from "@/components/session";
 import { api, ApiError } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { CreditCard, Loader2, LogOut, ShieldCheck, Trash2, UserRound, Users } from "lucide-react";
+import { CreditCard, KeyRound, Loader2, LogOut, PiggyBank, ShieldCheck, Trash2, UserRound, Users, Wallet } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { BotMascot } from "@/components/brand";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -115,6 +117,8 @@ export function SettingsView() {
           </CardTitle>
         </CardHeader>
         <PaymentsOption />
+        <OwnPaystackCard />
+        <PayoutDetailsCard />
       </Card>
 
       <Card className="rounded-3xl border-2 shadow-chunky">
@@ -271,5 +275,168 @@ function PaymentsOption() {
         onConfirm={() => apply(Boolean(pending))}
       />
     </CardContent>
+  );
+}
+
+/** "I have my own Paystack" — direct payments, money skips the platform entirely. */
+function OwnPaystackCard() {
+  const [state, setState] = useState<{ publicKey: string; secretMasked: string | null; hasKeys: boolean } | null>(null);
+  const [publicKey, setPublicKey] = useState("");
+  const [secretKey, setSecretKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.get<{ publicKey: string; secretMasked: string | null; hasKeys: boolean }>("/api/shop/paystack");
+        setState(res);
+        setPublicKey(res.publicKey ?? "");
+      } catch {
+        setState({ publicKey: "", secretMasked: null, hasKeys: false });
+      }
+    })();
+  }, []);
+
+  async function saveKeys() {
+    setBusy(true);
+    try {
+      await api.post("/api/shop/paystack", { secretKey, publicKey });
+      toast.success("Your Paystack keys are saved — customers can pay you directly");
+      const res = await api.get<{ publicKey: string; secretMasked: string | null; hasKeys: boolean }>("/api/shop/paystack");
+      setState(res);
+      setSecretKey("");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not save the keys");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeKeys() {
+    setBusy(true);
+    try {
+      await api.del("/api/shop/paystack");
+      toast.success("Your Paystack keys were removed");
+      setState({ publicKey: "", secretMasked: null, hasKeys: false });
+      setPublicKey("");
+      setSecretKey("");
+      setConfirm(false);
+    } catch {
+      toast.error("Could not remove the keys");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!state) return <div className="grid place-items-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>;
+
+  return (
+    <div className="rounded-xl border bg-background px-4 py-3.5">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <KeyRound className="size-4 text-muted-foreground" />
+          <p className="text-sm font-bold">Or use your own Paystack</p>
+        </div>
+        {state.hasKeys && <Badge className="rounded-full border-transparent bg-canopy text-canopy-foreground">connected</Badge>}
+      </div>
+      {state.hasKeys ? (
+        <div className="space-y-2.5">
+          <div className="rounded-lg border px-3 py-2 text-xs">
+            <p><span className="font-bold">Public key:</span> <span className="font-mono">{state.publicKey || "—"}</span></p>
+            <p className="mt-0.5"><span className="font-bold">Secret key:</span> <span className="font-mono">{state.secretMasked}</span></p>
+          </div>
+          <div className="grid gap-2">
+            <Input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="pk_… (update public key)" className="h-10 font-mono text-xs" aria-label="Paystack public key" />
+            <Input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="sk_… (paste a new secret key to replace)" className="h-10 font-mono text-xs" aria-label="Paystack secret key" />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveKeys} disabled={busy || (!secretKey.startsWith("sk_") && !publicKey.startsWith("pk_"))}>
+              Save keys
+            </Button>
+            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirm(true)}>
+              <Trash2 className="size-3.5" /> Disconnect
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <p className="text-xs text-muted-foreground">
+            With your own keys, customers pay straight into <span className="font-bold">your Paystack account</span> — money never passes through ShopFlow, and there&apos;s no platform fee. We still record that each payment happened so your orders stay organised.
+          </p>
+          <div className="grid gap-2">
+            <Input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="pk_test_… / pk_live_…" className="h-10 font-mono text-xs" aria-label="Paystack public key" />
+            <Input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="sk_test_… / sk_live_…" className="h-10 font-mono text-xs" aria-label="Paystack secret key" />
+          </div>
+          <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveKeys} disabled={busy || !secretKey.startsWith("sk_") || !publicKey.startsWith("pk_")}>
+            Connect my Paystack
+          </Button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Disconnect your Paystack?"
+        description="Customers will no longer be able to pay online with your own Paystack. Platform payments (if switched on) still work."
+        confirmLabel="Disconnect"
+        tone="destructive"
+        busy={busy}
+        onConfirm={removeKeys}
+      />
+    </div>
+  );
+}
+
+/** Payout instructions reused for every withdrawal request. */
+function PayoutDetailsCard() {
+  const [details, setDetails] = useState<{ bankName: string; accountNumber: string; accountName: string; mobileMoney: string; note: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.get<{ payoutDetails: { bankName: string; accountNumber: string; accountName: string; mobileMoney: string; note: string } | null }>("/api/shop/payout-details");
+        setDetails(res.payoutDetails ?? { bankName: "", accountNumber: "", accountName: "", mobileMoney: "", note: "" });
+      } catch {
+        setDetails({ bankName: "", accountNumber: "", accountName: "", mobileMoney: "", note: "" });
+      }
+    })();
+  }, []);
+
+  async function save() {
+    if (!details) return;
+    setBusy(true);
+    try {
+      const res = await api.put<{ payoutDetails: typeof details }>("/api/shop/payout-details", details);
+      setDetails(res.payoutDetails);
+      toast.success("Payout details saved — withdrawals will use them");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!details) return <div className="grid place-items-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>;
+
+  const filled = details.accountNumber.length >= 4 || details.mobileMoney.length >= 6;
+
+  return (
+    <div className="rounded-xl border bg-background px-4 py-3.5">
+      <div className="mb-2.5 flex items-center gap-2">
+        <PiggyBank className="size-4 text-muted-foreground" />
+        <p className="text-sm font-bold">Where we send your withdrawals</p>
+        {filled && <Badge className="rounded-full border-transparent bg-canopy text-canopy-foreground">saved</Badge>}
+      </div>
+      <div className="grid gap-2">
+        <Input value={details.bankName} onChange={(e) => setDetails({ ...details, bankName: e.target.value })} placeholder="Bank name" className="h-10" aria-label="Bank name" />
+        <Input value={details.accountNumber} onChange={(e) => setDetails({ ...details, accountNumber: e.target.value })} placeholder="Account number" className="h-10" aria-label="Account number" />
+        <Input value={details.accountName} onChange={(e) => setDetails({ ...details, accountName: e.target.value })} placeholder="Account name" className="h-10" aria-label="Account name" />
+        <Input value={details.mobileMoney} onChange={(e) => setDetails({ ...details, mobileMoney: e.target.value })} placeholder="Or mobile money number" className="h-10" aria-label="Mobile money number" />
+      </div>
+      <Button size="sm" className="mt-2.5 gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || !filled}>
+        <Wallet className="size-3.5" /> Save payout details
+      </Button>
+    </div>
   );
 }

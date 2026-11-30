@@ -9,7 +9,12 @@ import { useSession } from "@/components/session";
 import { api, money, timeAgo } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { ArrowRight, Bot, Copy, ExternalLink, Inbox, MessageSquare, Package, Send, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bot, Copy, ExternalLink, Inbox, Loader2, MessageSquare, Package, PiggyBank, Send, TriangleAlert, Wallet } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useCallback, useEffect, useState } from "react";
 import type { DashboardData } from "@/components/views/app-shell";
 
 export function DashboardView({ dash, refreshDash }: { dash: DashboardData | null; refreshDash: () => Promise<void> }) {
@@ -139,8 +144,10 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
           </CardContent>
         </Card>
 
-        {/* Agent & shop status */}
+        {/* Agent, shop status + earnings */}
         <div className="min-w-0 space-y-6">
+          <EarningsCard />
+
           <Card className="rounded-2xl border-2 shadow-chunky">
             <CardHeader className="pb-3">
               <CardTitle className="font-heading text-base">Agent status</CardTitle>
@@ -224,9 +231,148 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge variant="outline" className="rounded-full bg-canopy/10 px-2 py-0.5 text-[11px] text-canopy border-transparent">Agent</Badge>;
 }
 
+type Earnings = {
+  currency: string;
+  usePlatformPayments: boolean;
+  totals: { salesGross: number; fees: number; paidOut: number; pending: number; available: number };
+  withdrawals: { id: string; amount: number; currency: string; status: string; adminNote: string | null; createdAt: string; processedAt: string | null }[];
+};
+
+/** The shop's money view — what Paystack collected on their behalf, and what they can withdraw. */
+export function EarningsCard() {
+  const { shop } = useSession();
+  const [data, setData] = useState<Earnings | null>(null);
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [mobileMoney, setMobileMoney] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<Earnings>("/api/shop/earnings");
+      setData(res);
+    } catch {
+      setData(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function requestWithdrawal() {
+    setBusy(true);
+    try {
+      await api.post("/api/shop/withdrawals", {
+        amount: Number(amount) || 0,
+        bankName,
+        accountNumber,
+        accountName,
+        mobileMoney,
+      });
+      toast.success("Withdrawal requested — the ShopFlow team will process it shortly");
+      setOpen(false);
+      setConfirm(false);
+      setAmount("");
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not request the withdrawal");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // the card only makes sense once the shop takes platform payments
+  if (!data || !data.usePlatformPayments) return null;
+
+  const t = data.totals;
+
+  return (
+    <Card className="rounded-2xl border-2 shadow-chunky">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 font-heading text-base">
+          <span className="grid size-9 place-items-center rounded-xl bg-canopy text-canopy-foreground">
+            <Wallet className="size-4" />
+          </span>
+          Your earnings
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="rounded-xl border bg-background px-4 py-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Available to withdraw</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{money(t.available, data.currency)}</p>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            <span>Sales {money(t.salesGross, data.currency)}</span>
+            <span>Fees {money(t.fees, data.currency)}</span>
+            {t.pending > 0 && <span>Pending {money(t.pending, data.currency)}</span>}
+            {t.paidOut > 0 && <span>Paid out {money(t.paidOut, data.currency)}</span>}
+          </div>
+        </div>
+        {data.withdrawals.slice(0, 3).map((w) => (
+          <div key={w.id} className="flex items-center justify-between rounded-xl border bg-background px-3.5 py-2.5 text-sm">
+            <span>
+              Withdrawal · {money(w.amount, w.currency)}
+              <span className="ml-2 text-xs text-muted-foreground">{timeAgo(w.createdAt)}</span>
+            </span>
+            <Badge className={`rounded-full border-transparent px-2 py-0.5 text-[11px] font-bold ${w.status === "paid" ? "bg-canopy text-canopy-foreground" : w.status === "rejected" ? "bg-destructive/15 text-destructive" : "bg-marigold text-marigold-foreground dark:bg-marigold/20 dark:text-marigold"}`}>
+              {w.status === "pending" ? "Processing" : w.status === "paid" ? "Paid" : "Rejected"}
+            </Badge>
+          </div>
+        ))}
+        <Button className="w-full gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setOpen(true)} disabled={t.available <= 0}>
+          <PiggyBank className="size-4" /> Request withdrawal
+        </Button>
+        <p className="text-[11px] text-muted-foreground">
+          Payments your customers make with the platform&apos;s Paystack pile up here — the platform fee is kept, the rest is yours to withdraw any time.
+        </p>
+      </CardContent>
+
+      {/* Withdrawal request dialog */}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-heading">Request a withdrawal</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <div className="space-y-1.5">
+              <Label htmlFor="wd-amount">Amount ({data.currency})</Label>
+              <Input id="wd-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(t.available)} className="h-11" />
+              <p className="text-xs text-muted-foreground">Up to {money(t.available, data.currency)} right now.</p>
+            </div>
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Where should the money go?</p>
+            <div className="grid gap-2">
+              <Input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Bank name (e.g. GCB Bank)" className="h-11" aria-label="Bank name" />
+              <Input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="Account number" className="h-11" aria-label="Account number" />
+              <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Account name" className="h-11" aria-label="Account name" />
+              <Input value={mobileMoney} onChange={(e) => setMobileMoney(e.target.value)} placeholder="Or mobile money number (e.g. MoMo)" className="h-11" aria-label="Mobile money number" />
+            </div>
+            <Button className="w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirm(true)} disabled={busy || !amount || Number(amount) <= 0}>
+              Request {amount ? money(Number(amount), data.currency) : "withdrawal"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={`Request ${amount ? money(Number(amount), data.currency) : "this withdrawal"}?`}
+        description="The ShopFlow team reviews and sends the money to the account you entered. You'll see it as Processing until it's paid."
+        confirmLabel="Yes, request it"
+        busy={busy}
+        onConfirm={requestWithdrawal}
+      />
+    </Card>
+  );
+}
+
 export function OrderBadge({ status }: { status: string }) {
   const map: Record<string, { label: string; cls: string }> = {
-    new: { label: "New", cls: "bg-marigold text-marigold-foreground" },
+    new: { label: "Placed", cls: "bg-marigold text-marigold-foreground" },
     confirmed: { label: "Confirmed", cls: "bg-canopy text-canopy-foreground" },
     fulfilled: { label: "Fulfilled", cls: "bg-secondary text-secondary-foreground" },
     cancelled: { label: "Cancelled", cls: "bg-destructive/15 text-destructive" },

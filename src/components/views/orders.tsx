@@ -28,10 +28,12 @@ type Order = {
   createdAt: string;
   updatedAt: string;
   conversation?: { id: string; customerName: string; channel: string } | null;
+  paymentStatus: string; // unpaid | processing | paid | failed
+  deliveryMode: string; // none | delivery | paynow
 };
 
 const COLUMNS = [
-  { key: "new", label: "New", hint: "just captured" },
+  { key: "new", label: "Placed", hint: "order placed — not confirmed yet" },
   { key: "confirmed", label: "Confirmed", hint: "order locked in" },
   { key: "fulfilled", label: "Fulfilled", hint: "picked up / delivered" },
   { key: "cancelled", label: "Cancelled", hint: "no longer needed" },
@@ -42,6 +44,13 @@ const NEXT: Record<string, string[]> = {
   fulfilled: [],
   cancelled: ["new"],
 };
+
+function paymentBadge(o: Order) {
+  if (o.paymentStatus === "paid") return { label: "Paid · Paystack", cls: "bg-canopy/10 text-canopy border-transparent dark:text-canopy" };
+  if (o.paymentStatus === "processing" && o.deliveryMode === "paynow") return { label: "Paying via Paystack", cls: "bg-marigold/20 text-marigold-foreground border-transparent dark:text-marigold dark:bg-marigold/15" };
+  if (o.deliveryMode === "delivery") return { label: "Pay on delivery", cls: "bg-secondary text-secondary-foreground border-transparent" };
+  return null;
+}
 
 function sourceBadge(o: Order) {
   if (o.source === "site") {
@@ -237,6 +246,12 @@ export function OrdersView() {
                         <TableCell className="whitespace-nowrap text-right font-heading font-bold">{money(o.total, shop?.currency)}</TableCell>
                         <TableCell className="hidden md:table-cell">{sourceBadge(o)}</TableCell>
                         <TableCell className="hidden xs:table-cell"><OrderBadge status={o.status} /></TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          {(() => {
+                            const pb = paymentBadge(o);
+                            return pb ? <Badge variant="outline" className={`rounded-full text-[11px] ${pb.cls}`}>{pb.label}</Badge> : null;
+                          })()}
+                        </TableCell>
                         <TableCell className="hidden whitespace-nowrap text-xs text-muted-foreground md:table-cell">{timeAgo(o.createdAt)}</TableCell>
                         <TableCell className="pr-2 text-right sm:pr-5">
                           <Button
