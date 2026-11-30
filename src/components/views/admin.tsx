@@ -17,10 +17,12 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, CheckCircle2, FlaskConical, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle,
+  Activity, AppWindow, Bot, CheckCircle2, CreditCard, FlaskConical, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle,
 } from "lucide-react";
 import { AI_PRESETS } from "@/lib/ai-providers";
+import { GATEWAY_PRESETS } from "@/lib/gateways";
 import { ApiTester, ADMIN_API_GROUPS } from "@/components/views/api-tester";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type AdminAiConfig = {
   provider: string;
@@ -57,6 +59,7 @@ const ADMIN_TABS = [
   { key: "shops", label: "Shops", icon: Store },
   { key: "ai", label: "AI model", icon: Bot },
   { key: "meta", label: "Meta app", icon: AppWindow },
+  { key: "gateways", label: "Integrations", icon: KeyRound },
   { key: "events", label: "Events", icon: Activity },
   { key: "data", label: "Data", icon: Package },
   { key: "apitests", label: "API tests", icon: FlaskConical },
@@ -197,6 +200,7 @@ export function AdminView() {
             <TabsContent value="shops"><ShopsTab /></TabsContent>
             <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
             <TabsContent value="meta"><MetaTab /></TabsContent>
+            <TabsContent value="gateways"><GatewaysTab /></TabsContent>
             <TabsContent value="events"><EventsTab /></TabsContent>
             <TabsContent value="data"><DataTab /></TabsContent>
             <TabsContent value="apitests"><ApiTester groups={ADMIN_API_GROUPS} /></TabsContent>
@@ -565,6 +569,10 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [fetched, setFetched] = useState<string[] | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchMsg, setFetchMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmSave, setConfirmSave] = useState(false);
 
   const preset = AI_PRESETS.find((p) => p.id === provider) ?? AI_PRESETS[0];
   const isBuiltIn = provider === "built-in";
@@ -572,11 +580,37 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
   function pickProvider(id: string) {
     setProvider(id);
     setTestResult(null);
+    setFetched(null);
+    setFetchMsg(null);
     const p = AI_PRESETS.find((x) => x.id === id);
     if (!p) return;
     if (p.wire) setWire(p.wire);
     setBaseUrl(p.baseUrl);
     setModel(p.models[0] ?? "");
+  }
+
+  /** Live discovery: ask the provider which models this API key can use. */
+  async function fetchModels() {
+    setFetching(true);
+    setFetchMsg(null);
+    try {
+      const r = await api.post<{ ok: boolean; models?: string[]; error?: string }>("/api/admin/ai/models", {
+        provider,
+        wire,
+        baseUrl,
+        apiKey: apiKey || undefined,
+      });
+      if (r.ok && r.models?.length) {
+        setFetched(r.models);
+        setFetchMsg({ ok: true, text: `Found ${r.models.length} models on this key — click one below to select it, or keep typing a name manually.` });
+      } else {
+        setFetchMsg({ ok: false, text: r.error ?? "The provider returned no models." });
+      }
+    } catch (e) {
+      setFetchMsg({ ok: false, text: e instanceof ApiError ? e.message : "Could not reach the provider." });
+    } finally {
+      setFetching(false);
+    }
   }
 
   async function save() {
@@ -726,15 +760,18 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
             <div className="space-y-1.5">
               <label className="text-xs font-semibold">Model name *</label>
               <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o-mini / llama3.2 / claude-sonnet-4-5" className="font-mono text-xs" />
-              {preset.models.length > 0 && (
+              {(fetched ?? preset.models).length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {preset.models.map((m) => (
+                  {(fetched ?? preset.models).map((m) => (
                     <button key={m} onClick={() => setModel(m)} className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${m === model ? "border-canopy bg-canopy/10 text-canopy" : "bg-background hover:bg-muted"}`}>
                       {m}
                     </button>
                   ))}
                 </div>
               )}
+              <p className="text-[11px] text-muted-foreground">
+                {fetched ? `Live list from ${preset.label} — ${fetched.length} models. Or type any other id your server exposes.` : "Type the model id, or fetch the live list with the button below."}
+              </p>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold">API key {preset.keyOptional ? "(optional)" : "*"}</label>
@@ -746,13 +783,25 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
                 placeholder={ai.apiKeySet ? `Stored ${ai.apiKeyMask ?? "••••"} — paste a new key to replace` : "Paste the provider's API key"}
               />
               <p className="text-[11px] text-muted-foreground">Stored encrypted in the vault — never shown again, never sent to the browser.</p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <Button type="button" variant="outline" size="sm" className="gap-1.5 bg-card" onClick={fetchModels} disabled={fetching || (!baseUrl.trim() && !preset.baseUrl)}>
+                  {fetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                  Fetch available models
+                </Button>
+                <p className="text-[11px] text-muted-foreground">Uses the key you just typed, or the one already stored.</p>
+              </div>
+              {fetchMsg && (
+                <p role="status" className={`rounded-xl border px-3 py-2 text-xs font-medium ${fetchMsg.ok ? "border-canopy/30 bg-canopy/10 text-canopy" : "border-destructive/30 bg-destructive/10 text-destructive"}`}>
+                  {fetchMsg.text}
+                </p>
+              )}
             </div>
           </div>
         </>
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || (!isBuiltIn && (!baseUrl.trim() || !model.trim())) || (isBuiltIn && models.length === 0)}>
+        <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={busy || (!isBuiltIn && (!baseUrl.trim() || !model.trim())) || (isBuiltIn && models.length === 0)}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : "Save AI provider"}
         </Button>
         <Button variant="outline" className="gap-2 bg-card" onClick={runTest} disabled={testing}>
@@ -760,6 +809,18 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
           Send test prompt
         </Button>
       </div>
+      <ConfirmDialog
+        open={confirmSave}
+        onOpenChange={setConfirmSave}
+        title="Save AI provider?"
+        description="Every shop's agent will start using this provider and model for new replies. The existing configuration is replaced."
+        confirmLabel="Save provider"
+        busy={busy}
+        onConfirm={async () => {
+          await save();
+          setConfirmSave(false);
+        }}
+      />
       {testResult && (
         <p
           role="status"
@@ -1155,6 +1216,274 @@ function DataTab() {
           </Table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** ── Admin Integrations tab: SMS + payment gateway configs (vault-encrypted) ── */
+
+type GatewayRow = {
+  id: string;
+  kind: "sms" | "payment";
+  provider: string;
+  label: string;
+  baseUrl: string;
+  isActive: boolean;
+  feePercent: number | null;
+  credentials: Record<string, string>;
+  updatedAt: string;
+};
+
+type GatewayForm = {
+  id?: string;
+  provider: string;
+  label: string;
+  baseUrl: string;
+  credentials: Record<string, string>;
+  isActive: boolean;
+  feePercent: string;
+};
+
+function emptyForm(provider: string): GatewayForm {
+  return { provider, label: "", baseUrl: "", credentials: {}, isActive: false, feePercent: "" };
+}
+
+function GatewayCard({ kind }: { kind: "sms" | "payment" }) {
+  const presets = GATEWAY_PRESETS[kind];
+  const [rows, setRows] = useState<GatewayRow[] | null>(null);
+  const [form, setForm] = useState<GatewayForm | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmSave, setConfirmSave] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<GatewayRow | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ gateways: GatewayRow[] }>("/api/admin/gateways");
+      setRows(res.gateways.filter((g) => g.kind === kind));
+    } catch {
+      toast.error("Could not load gateways");
+      setRows([]);
+    }
+  }, [kind]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function openNew(id: string) {
+    const f = emptyForm(id);
+    const preset = presets.find((p) => p.id === id);
+    if (preset?.fields.length) f.credentials = Object.fromEntries(preset.fields.map((fl) => [fl.name, ""]));
+    setForm(f);
+  }
+
+  function openEdit(row: GatewayRow) {
+    const preset = presets.find((p) => p.id === row.provider);
+    const creds: Record<string, string> = {};
+    for (const fl of preset?.fields ?? []) creds[fl.name] = row.credentials[fl.name] ?? "";
+    setForm({ id: row.id, provider: row.provider, label: row.label, baseUrl: row.baseUrl, credentials: creds, isActive: row.isActive, feePercent: row.feePercent === null ? "" : String(row.feePercent) });
+  }
+
+  function pickProvider(id: string) {
+    const preset = presets.find((p) => p.id === id);
+    setForm((f) => ({
+      ...(f ?? emptyForm(id)),
+      provider: id,
+      label: f?.label || (preset && preset.id !== "custom" ? preset.label : ""),
+      credentials: Object.fromEntries((preset?.fields ?? []).map((fl) => [fl.name, ""])),
+    }));
+  }
+
+  async function save() {
+    if (!form) return;
+    setBusy(true);
+    try {
+      await api.post("/api/admin/gateways", { ...form, kind, feePercent: form.feePercent === "" ? null : form.feePercent });
+      toast.success(kind === "sms" ? "SMS gateway saved — credentials encrypted in the vault" : "Payment gateway saved — credentials encrypted in the vault");
+      setForm(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(row: GatewayRow) {
+    setBusy(true);
+    try {
+      await api.del(`/api/admin/gateways?id=${encodeURIComponent(row.id)}`);
+      toast.success("Gateway removed");
+      setConfirmDelete(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Delete failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const activeRow = rows?.find((r) => r.isActive);
+  const formPreset = form ? presets.find((p) => p.id === form.provider) : null;
+
+  return (
+    <div className="max-w-2xl space-y-5 rounded-3xl border-2 bg-card p-6 shadow-chunky">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="flex items-center gap-2 font-heading text-lg font-bold">
+            {kind === "sms" ? <MessageSquareText className="size-5 text-canopy" /> : <CreditCard className="size-5 text-canopy" />}
+            {kind === "sms" ? "SMS gateway" : "Payment gateway"}
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {kind === "sms"
+              ? "Sends order confirmations and alerts by text. Keys are stored encrypted (AES-256-GCM) and never shown again."
+              : "Lets shops collect payments through the platform's gateway. Keys are stored encrypted (AES-256-GCM) and never shown again."}
+          </p>
+        </div>
+        <Button variant="outline" className="gap-1.5 bg-card" onClick={() => openNew(presets[0].id)}>
+          <Plus className="size-3.5" /> Add
+        </Button>
+      </div>
+
+      {/* Active summary */}
+      <div className="rounded-2xl border bg-background px-4 py-3">
+        {activeRow ? (
+          <p className="text-sm">
+            <span className="font-bold">Active:</span> {activeRow.label || activeRow.provider}
+            {kind === "payment" && activeRow.feePercent !== null && (
+              <span className="text-muted-foreground"> · platform fee {activeRow.feePercent}%</span>
+            )}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No active gateway yet — add one{kind === "payment" ? " so shops can switch on platform payments." : "."}
+          </p>
+        )}
+      </div>
+
+      {/* Saved rows */}
+      {(rows ?? []).map((r) => (
+        <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3">
+          <div>
+            <p className="text-sm font-bold">{r.label || r.provider} <Badge variant="outline" className="ml-1.5 rounded-full text-[10px] uppercase">{r.provider}</Badge></p>
+            <p className="text-xs text-muted-foreground">
+              {r.isActive ? "Active" : "Inactive"}
+              {kind === "payment" && r.feePercent !== null ? ` · fee ${r.feePercent}%` : ""}
+            </p>
+          </div>
+          <div className="flex gap-1.5">
+            <Button variant="outline" size="sm" className="bg-card" onClick={() => openEdit(r)}>Edit</Button>
+            <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setConfirmDelete(r)}>
+              <Trash2 className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      ))}
+      {rows !== null && rows.length === 0 && !form && (
+        <p className="text-sm text-muted-foreground">Nothing configured yet — pick a known gateway or add a custom one.</p>
+      )}
+
+      {/* Add / edit form */}
+      {form && formPreset && (
+        <div className="space-y-4 rounded-2xl border-2 bg-background p-4">
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Gateway</p>
+            <div className="flex flex-wrap gap-2">
+              {presets.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => pickProvider(p.id)}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    p.id === form.provider ? "border-canopy bg-canopy text-canopy-foreground" : "bg-card hover:bg-muted"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{formPreset.blurb}</p>
+          </div>
+
+          {(form.provider === "custom" || formPreset.needsBaseUrl) && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Gateway name *</label>
+              <Input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="My gateway" />
+              <label className="mt-2 block text-xs font-semibold">Base URL *</label>
+              <Input value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} placeholder="https://payments.example.com/api" className="font-mono text-xs" />
+            </div>
+          )}
+
+          {formPreset.fields.map((f) => (
+            <div key={f.name} className="space-y-1.5">
+              <label className="text-xs font-semibold">{f.label}</label>
+              <Input
+                value={form.credentials[f.name] ?? ""}
+                onChange={(e) => setForm({ ...form, credentials: { ...form.credentials, [f.name]: e.target.value } })}
+                type={f.secret ? "password" : "text"}
+                autoComplete="off"
+                placeholder={f.placeholder}
+              />
+            </div>
+          ))}
+          <p className="text-[11px] text-muted-foreground">Fields showing •••• are already stored (encrypted) — leave them as-is to keep the saved value.</p>
+
+          {kind === "payment" && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold">Platform fee % <span className="text-muted-foreground">(charged to shops using this gateway, 0–50)</span></label>
+              <Input type="number" min={0} max={50} step="0.5" value={form.feePercent} onChange={(e) => setForm({ ...form, feePercent: e.target.value })} placeholder="2.5" className="max-w-32" />
+            </div>
+          )}
+
+          <div className="flex items-center justify-between rounded-xl border bg-card px-3.5 py-2.5">
+            <span className="text-sm font-semibold">{form.isActive ? "Active" : "Inactive"}</span>
+            <Switch checked={form.isActive} onCheckedChange={(v) => setForm({ ...form, isActive: v })} aria-label="Gateway active" />
+          </div>
+          {form.isActive && kind === "payment" && (
+            <p className="text-xs text-muted-foreground">Activating this gateway deactivates other payment gateways — shops only ever see one.</p>
+          )}
+
+          <div className="flex gap-2">
+            <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={busy}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : "Save gateway"}
+            </Button>
+            <Button variant="ghost" onClick={() => setForm(null)} disabled={busy}>Cancel</Button>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmSave}
+        onOpenChange={setConfirmSave}
+        title="Save this gateway?"
+        description="Credentials are encrypted with AES-256-GCM before storage and are never returned to any browser."
+        confirmLabel="Save gateway"
+        busy={busy}
+        onConfirm={async () => {
+          await save();
+          setConfirmSave(false);
+        }}
+      />
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        onOpenChange={(v) => !v && setConfirmDelete(null)}
+        title={`Remove ${confirmDelete?.label || confirmDelete?.provider || "gateway"}?`}
+        description="The stored credentials are deleted with it. Shops relying on it lose platform payments immediately."
+        confirmLabel="Remove gateway"
+        tone="destructive"
+        busy={busy}
+        onConfirm={() => {
+          if (confirmDelete) void remove(confirmDelete);
+        }}
+      />
+    </div>
+  );
+}
+
+function GatewaysTab() {
+  return (
+    <div className="space-y-6">
+      <GatewayCard kind="sms" />
+      <GatewayCard kind="payment" />
     </div>
   );
 }

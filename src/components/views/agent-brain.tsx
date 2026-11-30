@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { BotMascot } from "@/components/brand";
 import { api, ApiError } from "@/lib/client";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Bot, Loader2, Plus, RotateCcw, Save, Send, Sparkles, Trash2, Wrench } from "lucide-react";
 
 type Profile = {
@@ -40,6 +41,7 @@ export function AgentBrainView() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [faq, setFaq] = useState<{ q: string; a: string }[]>([]);
   const [saving, setSaving] = useState(false);
+  const [confirmSave, setConfirmSave] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -181,10 +183,22 @@ export function AgentBrainView() {
             <p className="text-xs text-muted-foreground">
               Model: <span className="font-mono font-bold text-foreground">{profile.modelName}</span> via the built-in AI gateway
             </p>
-            <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={saving}>
+            <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={saving}>
               {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save brain
             </Button>
           </div>
+          <ConfirmDialog
+            open={confirmSave}
+            onOpenChange={setConfirmSave}
+            title="Save agent brain?"
+            description="Your agent starts using this tone, knowledge, FAQ and hand-off rules for new customer replies right away."
+            confirmLabel="Save brain"
+            busy={saving}
+            onConfirm={async () => {
+              await save();
+              setConfirmSave(false);
+            }}
+          />
         </div>
 
         {/* Right: test chat */}

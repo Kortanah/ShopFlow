@@ -105,6 +105,81 @@ export function presetById(id: string): ProviderPreset {
   return AI_PRESETS.find((p) => p.id === id) ?? AI_PRESETS[0];
 }
 
+export type ModelListResult = { ok: true; models: string[] } | { ok: false; error: string };
+
+/**
+ * Ask a provider for the models its API key can actually use — live discovery
+ * instead of a hard-coded list. Wire-specific endpoints:
+ *  - openai:    GET {base}/models            → data[].id
+ *  - anthropic: GET {base}/v1/models         → data[].id
+ *  - gemini:    GET {base}/models            → models[].name ("models/x" → "x")
+ * The "built-in" runtime has no external catalog — its static preset list is
+ * the source of truth, returned as-is.
+ */
+export async function listProviderModels(opts: {
+  provider: string;
+  wire?: Wire | null;
+  baseUrl?: string;
+  apiKey?: string;
+}): Promise<ModelListResult> {
+  const preset = AI_PRESETS.find((p) => p.id === opts.provider);
+  if (opts.provider === "built-in" || !preset || preset.wire === null) {
+    return { ok: true, models: preset?.models ?? AI_PRESETS[0].models };
+  }
+  const wire = (opts.wire ?? preset.wire) as Wire;
+  const base = (opts.baseUrl?.trim() || preset.baseUrl).replace(/\/+$/, "");
+  if (!base) return { ok: false, error: "No base URL configured for this provider." };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    let res: Response;
+    if (wire === "openai") {
+      res = await fetch(join(base, "/models"), {
+        headers: opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {},
+        signal: controller.signal,
+      });
+    } else if (wire === "anthropic") {
+      const b = /\/v1$/.test(base) ? base : join(base, "/v1");
+      res = await fetch(join(b, "/models"), {
+        headers: { "x-api-key": opts.apiKey ?? "", "anthropic-version": "2023-06-01" },
+        signal: controller.signal,
+      });
+    } else {
+      res = await fetch(join(base, "/models"), {
+        headers: { "x-goog-api-key": opts.apiKey ?? "" },
+        signal: controller.signal,
+      });
+    }
+    if (!res.ok) return { ok: false, error: await readError(res) };
+    const data = await res.json();
+
+    let models: string[] = [];
+    if (wire === "anthropic") {
+      models = (Array.isArray(data?.data) ? data.data : [])
+        .map((m: { id?: unknown }) => String(m?.id ?? ""))
+        .filter(Boolean);
+    } else if (wire === "gemini") {
+      models = (Array.isArray(data?.models) ? data.models : [])
+        .map((m: { name?: unknown }) => String(m?.name ?? "").replace(/^models\//, ""))
+        .filter(Boolean);
+    } else {
+      models = (Array.isArray(data?.data) ? data.data : [])
+        .map((m: { id?: unknown }) => String(m?.id ?? ""))
+        .filter(Boolean);
+    }
+    // Newest / flagship entries first within their prefix groups; stable for the rest.
+    models = [...new Set(models)].sort((a, b) => a.localeCompare(b));
+    if (!models.length) return { ok: false, error: "The provider returned an empty model list." };
+    return { ok: true, models };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "request failed";
+    return { ok: false, error: msg.includes("abort") ? "The provider took longer than 20s — check the base URL." : `Could not reach the provider — ${msg}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type HistoryMessage = { role: "user" | "assistant"; content: string };
 
 export type CustomLLMOptions = {

@@ -78,6 +78,7 @@ model Shop {
   currency        String   @default("USD")
   country         String?  // business country, ISO 3166-1 alpha-2 (drives phone dial code + currency suggestion)
   accent          String   @default("marigold") // theme accent key
+  usePlatformPayments Boolean @default(false) // opt-in: let the platform's payment gateway collect on the shop's behalf (fee applies)
   published       Boolean  @default(false)
   onboardingStep  Int      @default(0)
   onboardingDone  Boolean  @default(false)
@@ -221,6 +222,21 @@ model SystemSetting {
   key       String   @id
   value     String   // JSON
   updatedAt DateTime @updatedAt
+}
+
+/// Admin-configured external gateway (SMS or payment). Credentials are stored
+/// encrypted in the vault (enc.v1) — never returned to browsers, only masks.
+model GatewayConfig {
+  id          String   @id @default(cuid())
+  kind        String   // "sms" | "payment"
+  provider    String   // preset id: twilio | vonage | africastalking | termii | messagebird | stripe | paystack | flutterwave | paypal | razorpay | custom
+  label       String   @default("") // display name (custom gateways name themselves)
+  baseUrl     String   @default("") // custom gateways: API base URL
+  credentials String   @default("") // encrypted JSON { field: value } per the provider's field schema
+  isActive    Boolean  @default(false)
+  feePercent  Float?   // payment gateways only: platform fee % charged to shops using platform payments
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model OutboundMessage {
