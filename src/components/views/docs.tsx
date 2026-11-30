@@ -23,9 +23,9 @@ const SECTIONS: Section[] = [
   { id: "minishop", label: "Mini shop, subdomain & logo", icon: <Store className="size-4" /> },
   { id: "pwa", label: "Installable shop app (PWA)", icon: <Smartphone className="size-4" /> },
   { id: "agent", label: "The AI agent", icon: <Bot className="size-4" /> },
-  { id: "flow", label: "Flow canvas & nodes", icon: <Workflow className="size-4" /> },
+  { id: "inventory", label: "Inventory & orders", icon: <Workflow className="size-4" /> },
   { id: "inbox", label: "Inbox & take-over", icon: <Inbox className="size-4" /> },
-  { id: "orders", label: "Orders", icon: <ClipboardList className="size-4" /> },
+  { id: "orders", label: "Orders & in-app checkout", icon: <ClipboardList className="size-4" /> },
   { id: "integrations", label: "Google Sheets & more", icon: <Table2 className="size-4" /> },
   { id: "roles", label: "Roles & administration", icon: <ShieldCheck className="size-4" /> },
   { id: "data", label: "Data, rules & security", icon: <ShieldCheck className="size-4" /> },
@@ -117,17 +117,18 @@ export function DocsView() {
 
           <Section id="overview" title="1 · What is ShopFlow" icon={<BookOpen className="size-5" />}>
             <P>
-              ShopFlow turns chat apps into a sales channel. You get three connected things: a <strong>mini shop website</strong> at
-              your own web address, an <strong>AI agent</strong> (your "AI shopkeeper") that answers customers on WhatsApp and
-              Telegram, and an <strong>operations dashboard</strong> — a real-time inbox, an order board and integrations — where you
-              stay in charge.
+              ShopFlow gives your business two products that click together: a <strong>Storefront</strong> — a mini shop website
+              at your own web address, installable as an app — and a <strong>Sales Agent</strong>, your AI shopkeeper on WhatsApp
+              and Telegram. Behind them sits an <strong>operations dashboard</strong>: a real-time inbox, an order board,
+              inventory and integrations, where you stay in charge.
             </P>
             <P>
-              The flow of a typical sale: a customer messages your number (or opens your mini shop and taps <em>Order on
-              WhatsApp</em>). The message hits ShopFlow's webhook, is stored durably, and the agent answers using your business
-              info, catalog, FAQ and connected Google Sheets. It can create orders and check stock on its own. The moment a
-              conversation needs a human — a complaint, a refund, a question it can't answer — the agent flags it{" "}
-              <strong>"Needs you"</strong> and stays silent until you hand it back.
+              The flow of a typical sale: a customer messages your number, or opens your mini shop and taps the price
+              button — then chooses <em>WhatsApp</em> or <em>order in the app</em>. Messages hit ShopFlow's webhook and are
+              stored durably; the agent answers using your business info, catalog, FAQ and connected Google Sheets, and
+              it can create orders and check stock on its own. The moment a conversation needs a human — a complaint, a
+              refund, a question it can't answer — the agent flags it <strong>"Needs you"</strong> and stays silent until
+              you hand it back.
             </P>
             <Callout tone="canopy" icon={<CheckCircle2 className="size-4" />}>
               Everything is configured visually — no code. The only things only you can do are the provider accounts: your Meta
@@ -288,7 +289,7 @@ export function DocsView() {
               ]}
             />
             <P>
-              Tools: depending on your flow graph the agent can <code>check_stock</code>, <code>create_order</code>,{" "}
+              Tools: the agent can <code>check_stock</code>, <code>create_order</code>,{" "}
               <code>append_sheet_row</code> and <code>hand_off_to_owner</code>. Every reply carries a{" "}
               <strong>"why?" trace</strong> in the inbox — which knowledge it read, which tools it called and which model ran — so
               you can always see why it said what it said.
@@ -305,28 +306,25 @@ export function DocsView() {
             </Callout>
           </Section>
 
-          <Section id="flow" title="8 · Flow canvas & nodes" icon={<Workflow className="size-5" />}>
+          <Section id="inventory" title="8 · Inventory — your stock, one source of truth" icon={<Workflow className="size-5" />}>
             <P>
-              The Flow canvas is where you design the agent. Drag nodes onto the dotted canvas and connect the lines:{" "}
-              <strong>knowledge nodes</strong> feed the agent's system prompt; <strong>action nodes</strong> become the tools it may
-              call. Only nodes connected (directly or through chains) to the <strong>AI Agent</strong> node are active.
+              Inventory is the stock side of your products: everything listed on your mini shop is exactly what the
+              agent knows you have. When something sells — through a chat order from the agent or an in-app order from
+              the mini shop — the count drops automatically, and a product that reaches zero shows as{" "}
+              <strong>Sold out</strong> everywhere.
             </P>
             <Bullets
               items={[
-                "Trigger: WhatsApp / Telegram message — the entry point.",
-                "AI Agent — the brain; pick its model from the admin-approved list.",
-                "Reply — sends the agent's answer on the customer's channel.",
-                "Business Info / Product Catalog — inject your profile text and live catalog into context.",
-                "Google Sheet: read — pulls rows from a connected sheet (e.g. today's stock) into context.",
-                "Google Sheet: add row — appends a row when a tool fires (e.g. log every order).",
-                "Create order — enables the create_order tool; matched products are reserved and stock decremented.",
-                "Hand off to owner — enables the hand_off_to_owner tool (the \"Needs you\" state).",
+                "Dashboard → Inventory shows every product with its live count, a low-stock flag and the total stock value.",
+                "Adjust counts with the +/− buttons or type the exact number — changes apply instantly to the mini shop and the agent.",
+                "The low-stock threshold is platform-configured, so busy shops get an early warning before running dry.",
+                "Deleted products are not destroyed — they move to the platform trash, where an admin can restore them.",
               ]}
             />
-            <P>
-              Each node opens a configuration sidebar when clicked (which sheet, which mode, labels). Changes save to the flow
-              graph and apply to the very next message — try them in Test chat.
-            </P>
+            <Callout tone="canopy" icon={<CheckCircle2 className="size-4" />}>
+              One rule keeps everything honest: the agent quotes stock from the same inventory the mini shop sells
+              from, so customers never hear a different answer than the one the website shows.
+            </Callout>
           </Section>
 
           <Section id="inbox" title="9 · Inbox & take-over" icon={<Inbox className="size-5" />}>
@@ -530,7 +528,7 @@ function Steps({ items }: { items: { title: string; body: string }[] }) {
 }
 
 function Callout({ tone, icon, children }: { tone: "canopy" | "marigold"; icon: React.ReactNode; children: React.ReactNode }) {
-  const cls = tone === "canopy" ? "bg-canopy/10 text-canopy" : "bg-marigold/15 text-marigold-foreground";
+  const cls = tone === "canopy" ? "bg-canopy/10 text-canopy" : "bg-marigold/15 text-marigold-foreground dark:text-marigold";
   return (
     <div className={`flex max-w-3xl items-start gap-3 rounded-2xl px-4 py-3.5 text-sm leading-relaxed ${cls}`}>
       <span className="mt-0.5 shrink-0">{icon}</span>

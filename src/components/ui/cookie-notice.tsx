@@ -69,7 +69,7 @@ export function CookieNotice() {
     >
       <div className="rounded-3xl border-2 bg-card p-4 shadow-chunky">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-marigold/20 text-marigold-foreground">
+          <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-marigold/20 text-marigold-foreground dark:text-marigold">
             <Cookie className="size-5" />
           </span>
           <div className="min-w-0 flex-1">

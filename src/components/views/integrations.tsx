@@ -654,7 +654,7 @@ export function IntegrationsView() {
       </div>
 
       {bothHidden && (
-        <p className="rounded-2xl border border-marigold/40 bg-marigold/15 px-4 py-3 text-sm font-medium text-marigold-foreground">
+        <p className="rounded-2xl border border-marigold/40 bg-marigold/15 px-4 py-3 text-sm font-medium text-marigold-foreground dark:text-marigold">
           Both chat buttons are currently hidden — customers can still browse your mini shop, but they can't reach your agent in chat. Flip at least one switch below.
         </p>
       )}
@@ -877,7 +877,7 @@ export function IntegrationsView() {
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2.5 font-heading text-base">
-              <span className="grid size-9 place-items-center rounded-xl bg-sky-500/15 text-sky-600"><TelegramIcon /></span>
+              <span className="grid size-9 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400"><TelegramIcon /></span>
               Telegram bot
             </CardTitle>
             <Badge className={`rounded-full border-transparent px-3 py-1 ${tgConnected ? "bg-canopy text-canopy-foreground" : "bg-marigold text-marigold-foreground"}`}>
@@ -1046,7 +1046,7 @@ export function IntegrationsView() {
       <Card className="rounded-3xl border-2 shadow-chunky">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2.5 font-heading text-base">
-            <span className="grid size-9 place-items-center rounded-xl bg-marigold/20 text-marigold-foreground"><Send className="size-4" /></span>
+            <span className="grid size-9 place-items-center rounded-xl bg-marigold/20 text-marigold-foreground dark:text-marigold"><Send className="size-4" /></span>
             Outbound delivery log
           </CardTitle>
         </CardHeader>

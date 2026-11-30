@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
-import { db } from "@/lib/db";
+import { db, dbRaw } from "@/lib/db";
 
 export const SESSION_COOKIE = "sf_session";
 const SESSION_DAYS = 30;
@@ -49,6 +49,7 @@ export async function getSessionUser() {
   });
   if (!session || session.expiresAt < new Date()) return null;
   if (session.user.suspended) return null; // suspended accounts cannot hold sessions
+  if (session.user.deletedAt) return null; // trashed accounts cannot hold sessions
   return session.user;
 }
 
@@ -59,7 +60,29 @@ export async function getShopForUser(userId: string) {
     include: { shop: { include: { agentProfile: true } } },
     orderBy: { createdAt: "asc" },
   });
-  return membership?.shop ?? null;
+  // trashed shops are invisible (the membership itself may also be trashed)
+  if (!membership?.shop || membership.shop.deletedAt) return null;
+  return membership.shop;
+}
+
+/**
+ * Delete-account: the user is moved to the TRASH (never destroyed), along with
+ * every shop they own, so an admin can still see and restore them.
+ * Sessions are destroyed immediately — the account can no longer sign in.
+ */
+export async function trashUserAccount(userId: string) {
+  const now = new Date();
+  const memberships = await dbRaw.shopMember.findMany({
+    where: { userId, role: "owner", deletedAt: null },
+    select: { shopId: true },
+  });
+  for (const { shopId } of memberships) {
+    // stamp shop + membership (children keep their rows for restoration)
+    await dbRaw.shop.update({ where: { id: shopId }, data: { deletedAt: now } });
+  }
+  await dbRaw.shopMember.updateMany({ where: { userId }, data: { deletedAt: now } });
+  await dbRaw.user.update({ where: { id: userId }, data: { deletedAt: now } });
+  await dbRaw.session.deleteMany({ where: { userId } });
 }
 
 export type AuthContext = {

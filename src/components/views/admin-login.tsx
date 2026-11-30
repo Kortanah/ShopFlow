@@ -71,7 +71,7 @@ export function AdminLoginView() {
           >
             <div className="space-y-1.5">
               <Label htmlFor="ad-email">Admin email</Label>
-              <Input id="ad-email" name="email" type="email" placeholder="admin@shopflow.dev" required autoComplete="email" />
+              <Input id="ad-email" name="email" type="email" placeholder="Platform admin email" required autoComplete="email" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="ad-pass">Password</Label>

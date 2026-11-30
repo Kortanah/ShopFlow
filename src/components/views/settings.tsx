@@ -9,15 +9,17 @@ import { useSession } from "@/components/session";
 import { api, ApiError } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { CreditCard, Loader2, LogOut, ShieldCheck, UserRound, Users } from "lucide-react";
+import { CreditCard, Loader2, LogOut, ShieldCheck, Trash2, UserRound, Users } from "lucide-react";
 import { BotMascot } from "@/components/brand";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type Member = { id: string; role: string; user: { name: string | null; email: string } };
 
 export function SettingsView() {
-  const { user, shop } = useSession();
+  const { user, shop, setSession } = useSession();
   const [members, setMembers] = useState<Member[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -34,6 +36,22 @@ export function SettingsView() {
     await api.post("/api/auth/logout");
     navigate("/");
     toast.success("Signed out — see you soon!");
+  }
+
+  /** Delete account = move everything to the platform trash (an admin can restore it). */
+  async function deleteAccount() {
+    setDeleting(true);
+    try {
+      await api.del("/api/auth/account");
+      setSession({ user: null, shop: null });
+      navigate("/");
+      toast.success("Account deleted — it is in the trash if you change your mind");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not delete the account");
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
   }
 
   return (
@@ -102,7 +120,7 @@ export function SettingsView() {
       <Card className="rounded-3xl border-2 shadow-chunky">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2.5 font-heading text-base">
-            <span className="grid size-9 place-items-center rounded-xl bg-marigold/20 text-marigold-foreground"><CreditCard className="size-4" /></span>
+            <span className="grid size-9 place-items-center rounded-xl bg-marigold/20 text-marigold-foreground dark:text-marigold"><CreditCard className="size-4" /></span>
             Plan
           </CardTitle>
         </CardHeader>
@@ -128,6 +146,39 @@ export function SettingsView() {
           </Button>
         </CardContent>
       </Card>
+
+      <Card className="rounded-3xl border-2 border-destructive/30 shadow-chunky">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2.5 font-heading text-base">
+            <span className="grid size-9 place-items-center rounded-xl bg-destructive/10 text-destructive"><Trash2 className="size-4" /></span>
+            Danger zone
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-background px-4 py-3">
+            <div>
+              <p className="text-sm font-bold">Delete account</p>
+              <p className="text-xs text-muted-foreground">
+                Your account and shop move to the platform trash — not destroyed. A platform admin can see and restore them; nothing is ever deleted outright.
+              </p>
+            </div>
+            <Button variant="outline" className="shrink-0 gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+              <Trash2 className="size-4" /> Delete account
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Delete your account?"
+        description={`"${user?.email}" and ${shop?.name ?? "your shop"} will be moved to the platform trash and you will be signed out. An admin can restore them — you can also come back by signing up again with the same email.`}
+        confirmLabel={deleting ? "Deleting…" : "Delete account"}
+        tone="destructive"
+        busy={deleting}
+        onConfirm={deleteAccount}
+      />
 
       <div className="flex justify-center pb-4">
         <BotMascot size={90} mood="happy" />

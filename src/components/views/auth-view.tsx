@@ -11,7 +11,7 @@ import { useSession } from "@/components/session";
 import { api, ApiError } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { Loader2, Mail, Sparkles } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 export function AuthView() {
   const { setSession, refresh, user, shop, loading } = useSession();
@@ -28,7 +28,7 @@ export function AuthView() {
   async function finish(provider: string) {
     await refresh();
     const me = await api.get<{ user: { role?: string } | null; shop: { onboardingDone: boolean } | null }>("/api/auth/me");
-    toast.success(`Signed in ${provider === "google" ? "with Google (demo)" : ""} 👋`.replace("  ", " "));
+    toast.success("Signed in 👋");
     // Platform admins have no shop — send them straight to the hidden admin console.
     if (!me.shop && me.user?.role === "admin") navigate("/admin");
     else navigate(me.shop ? "/app" : "/onboarding");
@@ -44,31 +44,6 @@ export function AuthView() {
           : await api.post<{ user: unknown }>("/api/auth/signup", payload);
       setSession({ user: res.user as never, shop: null });
       await finish(mode);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Something went wrong");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function googleDemo() {
-    setBusy("google");
-    try {
-      const res = await api.post<{ user: unknown }>("/api/auth/google");
-      setSession({ user: res.user as never, shop: null });
-      await finish("google");
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Something went wrong");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function demoLogin() {
-    setBusy("demo");
-    try {
-      await api.post("/api/auth/login", { email: "owner@shopflow.demo", password: "demo1234" });
-      await finish("demo");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Something went wrong");
     } finally {
@@ -171,28 +146,6 @@ export function AuthView() {
             </TabsContent>
           </Tabs>
 
-          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            or
-            <span className="h-px flex-1 bg-border" />
-          </div>
-
-          <div className="space-y-2.5">
-            <Button variant="outline" className="w-full whitespace-normal bg-card shadow-chunky" onClick={googleDemo} disabled={busy !== null}>
-              {busy === "google" ? <Loader2 className="size-4 animate-spin" /> : (
-                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 5.04c1.62 0 3.06.56 4.2 1.64l3.12-3.12C17.46 1.8 14.96.72 12 .72 7.44.72 3.56 3.36 1.72 7.16l3.66 2.84C6.26 7.14 8.88 5.04 12 5.04z"/><path fill="#4285F4" d="M23.28 12.26c0-.8-.08-1.56-.2-2.3H12v4.48h6.34c-.28 1.48-1.1 2.74-2.34 3.58l3.62 2.8c2.12-1.96 3.66-4.84 3.66-8.56z"/><path fill="#FBBC05" d="M5.4 14.28a6.9 6.9 0 0 1 0-4.28L1.72 7.16a11.28 11.28 0 0 0 0 9.96l3.66-2.84z"/><path fill="#34A853" d="M12 23.28c3.04 0 5.58-1 7.44-2.72l-3.62-2.8c-1 .68-2.3 1.08-3.82 1.08-3.12 0-5.74-2.1-6.62-4.96l-3.66 2.84C3.56 20.64 7.44 23.28 12 23.28z"/></svg>
-              )}
-              Continue with Google <span className="text-xs text-muted-foreground">(demo identity)</span>
-            </Button>
-            <Button variant="secondary" className="w-full gap-2" onClick={demoLogin} disabled={busy !== null}>
-              <Sparkles className="size-4 text-marigold-foreground" />
-              Explore the loaded demo account
-            </Button>
-          </div>
-
-          <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-            <Mail className="size-3.5" /> Demo account: owner@shopflow.demo · demo1234
-          </p>
         </div>
       </div>
     </div>

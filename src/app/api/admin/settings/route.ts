@@ -3,6 +3,7 @@ import { requireAdmin, jsonError } from "@/lib/auth";
 import { FALLBACK_AI_SETTINGS } from "@/lib/agent";
 import { encryptSecret, decryptSecret, maskSecret, vaultStatus } from "@/lib/crypto";
 import { presetById, type Wire } from "@/lib/ai-providers";
+import { getPlatformSettings, savePlatformSettings } from "@/lib/platform-settings";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -32,7 +33,9 @@ export async function GET() {
     apiKeySet: Boolean(aiKeyPlain),
     apiKeyMask: aiKeyPlain ? maskSecret(aiKeyPlain) : null,
   };
+  const platform = await getPlatformSettings();
   return Response.json({
+    platform,
     ai,
     meta: {
       appId: meta.appId ?? "",
@@ -127,5 +130,17 @@ export async function PUT(req: Request) {
     metaSaved = { appId, configId, secretSet: true, secretMask: maskSecret(secret), ready: true };
   }
 
-  return Response.json({ ok: true, ...(metaSaved ? { meta: metaSaved } : {}) });
+  // ── Platform configuration (image limits, inventory, in-app orders) ──
+  if (body.platform !== undefined) {
+    const p = body.platform as Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    if (p.maxImagesPerProduct !== undefined) patch.maxImagesPerProduct = Number(p.maxImagesPerProduct);
+    if (p.maxImageKb !== undefined) patch.maxImageKb = Number(p.maxImageKb);
+    if (p.lowStockThreshold !== undefined) patch.lowStockThreshold = Number(p.lowStockThreshold);
+    if (typeof p.siteOrdersEnabled === "boolean") patch.siteOrdersEnabled = p.siteOrdersEnabled;
+    const saved = await savePlatformSettings(patch);
+    return Response.json({ ok: true, platform: saved });
+  }
+
+  return Response.json({ ok: true, ...(metaSaved ? { meta: metaSaved } : {}), platform: await getPlatformSettings() });
 }

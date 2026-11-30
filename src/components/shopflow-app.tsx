@@ -53,7 +53,7 @@ export function ShopFlowApp() {
 
   useEffect(() => {
     const titles: Record<string, string> = {
-      "/": "ShopFlow — Turn WhatsApp & Telegram into a Shop, Run by an AI Agent",
+      "/": "ShopFlow — Storefront + AI Sales Agent for WhatsApp & Telegram",
       "/auth": "Sign in · ShopFlow",
       "/onboarding": "Set up your shop · ShopFlow",
       "/docs": "Documentation · ShopFlow",
@@ -62,7 +62,7 @@ export function ShopFlowApp() {
       "/app/inbox": "Inbox · ShopFlow",
       "/app/orders": "Orders · ShopFlow",
       "/app/agent": "Agent brain · ShopFlow",
-      "/app/flow": "Flow canvas · ShopFlow",
+      "/app/inventory": "Inventory · ShopFlow",
       "/app/integrations": "Integrations · ShopFlow",
       "/app/settings": "Settings · ShopFlow",
       "/admin": "ShopFlow",

@@ -5,13 +5,20 @@ import { callCustomLLM, presetById, type HistoryMessage, type Wire } from "@/lib
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-export type FlowNode = {
-  id: string;
-  type: string; // trigger | agent | reply | knowledge | sheet_read | sheet_append | handoff | order
-  position: { x: number; y: number };
-  data: Record<string, unknown>;
+/**
+ * What the agent can do for a shop. The flow canvas is retired — all
+ * instructions now come from the agent brain, so capabilities derive from the
+ * shop's data (products, sheets, profile) rather than a node graph.
+ */
+export type AgentCaps = {
+  businessInfo: boolean;
+  catalog: boolean;
+  sheetRead: { id: string; data: Record<string, unknown> }[];
+  canOrder: boolean;
+  canHandoff: boolean;
+  canSheetAppend: boolean;
+  hasAgent: boolean;
 };
-export type FlowEdge = { id: string; source: string; target: string; label?: string };
 
 export type ToolCallTrace = { name: string; args: Record<string, unknown>; result: string };
 
@@ -34,7 +41,7 @@ const TONES: Record<string, string> = {
   formal: "Polite and professional. No emojis.",
 };
 
-// ── Flow helpers ────────────────────────────────────────────────────────────
+// ── Small JSON helper (profile fields store JSON strings) ────────────────────
 
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -43,44 +50,6 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-/** Nodes reachable from the agent node (undirected) — these feed the agent. */
-function connectedToAgent(nodes: FlowNode[], edges: FlowEdge[]) {
-  const agent = nodes.find((n) => n.type === "agent");
-  if (!agent) return new Set<string>();
-  const adj = new Map<string, string[]>();
-  for (const e of edges) {
-    adj.set(e.source, [...(adj.get(e.source) ?? []), e.target]);
-    adj.set(e.target, [...(adj.get(e.target) ?? []), e.source]);
-  }
-  const seen = new Set<string>([agent.id]);
-  const queue = [agent.id];
-  while (queue.length) {
-    const cur = queue.shift()!;
-    for (const next of adj.get(cur) ?? []) {
-      if (!seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
-      }
-    }
-  }
-  return seen;
-}
-
-export function analyzeFlow(nodes: FlowNode[], edges: FlowEdge[]) {
-  const connected = connectedToAgent(nodes, edges);
-  const has = (type: string) =>
-    nodes.some((n) => n.type === type && (n.type === "agent" || connected.has(n.id)));
-  return {
-    businessInfo: has("knowledge"),
-    catalog: has("knowledge"),
-    sheetRead: nodes.filter((n) => n.type === "sheet_read" && connected.has(n.id)),
-    canOrder: has("order"),
-    canHandoff: has("handoff"),
-    canSheetAppend: has("sheet_append"),
-    hasAgent: nodes.some((n) => n.type === "agent"),
-  };
 }
 
 // ── AI model resolution (admin-controlled) ──────────────────────────────────
@@ -148,15 +117,21 @@ async function resolveModel(profileModel: string | null | undefined, settings: A
 async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
   const shop = await db.shop.findUnique({
     where: { id: shopId },
-    include: { agentProfile: true, products: { where: { active: true }, orderBy: { sortOrder: "asc" } }, sheets: { include: { rows: true } }, flows: { where: { active: true } } },
+    include: { agentProfile: true, products: { where: { active: true, deletedAt: null }, orderBy: { sortOrder: "asc" } }, sheets: { include: { rows: true } } },
   });
   if (!shop || !shop.agentProfile) return null;
 
   const profile = shop.agentProfile;
-  const flow = shop.flows[0];
-  const nodes = parseJson<FlowNode[]>(flow?.nodes, []);
-  const edges = parseJson<FlowEdge[]>(flow?.edges, []);
-  const caps = analyzeFlow(nodes, edges);
+  // capabilities come straight from the shop's data — the flow canvas is retired
+  const caps: AgentCaps = {
+    businessInfo: true,
+    catalog: true,
+    sheetRead: shop.sheets.map((s) => ({ id: s.id, data: {} })),
+    canOrder: shop.products.length > 0,
+    canHandoff: true,
+    canSheetAppend: shop.sheets.length > 0,
+    hasAgent: true,
+  };
 
   const parts: string[] = [];
   parts.push(
@@ -227,7 +202,7 @@ type ToolContext = {
   customerName: string;
   customerPhone: string;
   currency: string;
-  caps: ReturnType<typeof analyzeFlow>;
+  caps: AgentCaps;
 };
 
 async function executeTool(name: string, args: any, ctx: ToolContext): Promise<string> {
@@ -252,7 +227,7 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
       ].join("\n");
     }
     case "create_order": {
-      if (!ctx.caps.canOrder) return "Tool unavailable: the flow does not connect a Create order node.";
+      if (!ctx.caps.canOrder) return "Tool unavailable: this shop has no products to order from.";
       const items = Array.isArray(args?.items) ? args.items : [];
       const products = await db.product.findMany({ where: { shopId: ctx.shopId, active: true } });
       const resolved: { productId: string; name: string; qty: number; price: number }[] = [];
@@ -293,7 +268,7 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
         .join(", ")} — total ${formatMoney(order.total, ctx.currency)}. Status: new.`;
     }
     case "append_sheet_row": {
-      if (!ctx.caps.canSheetAppend) return "Tool unavailable: no Google Sheet add-row node connected.";
+      if (!ctx.caps.canSheetAppend) return "Tool unavailable: this shop has no linked sheets.";
       const sheets = await db.sheet.findMany({ where: { shopId: ctx.shopId } });
       const wanted = String(args?.sheet_name ?? "").toLowerCase();
       const sheet = sheets.find((s) => s.name.toLowerCase().includes(wanted)) ?? sheets[0];

@@ -17,11 +17,10 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, CheckCircle2, CreditCard, FlaskConical, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle,
+  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle,
 } from "lucide-react";
 import { AI_PRESETS } from "@/lib/ai-providers";
 import { GATEWAY_PRESETS } from "@/lib/gateways";
-import { ApiTester, ADMIN_API_GROUPS } from "@/components/views/api-tester";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type AdminAiConfig = {
@@ -38,6 +37,7 @@ type Overview = {
   recentUsers: { id: string; email: string; name: string | null; role: string; suspended: boolean; createdAt: string }[];
   recentShops: { id: string; name: string; slug: string; published: boolean; whatsappStatus: string; telegramStatus: string; createdAt: string }[];
   ai: AdminAiConfig;
+  platform?: AdminPlatformSettings;
 };
 type AdminUser = {
   id: string; email: string; name: string | null; role: string; suspended: boolean; provider: string; createdAt: string;
@@ -62,7 +62,8 @@ const ADMIN_TABS = [
   { key: "gateways", label: "Integrations", icon: KeyRound },
   { key: "events", label: "Events", icon: Activity },
   { key: "data", label: "Data", icon: Package },
-  { key: "apitests", label: "API tests", icon: FlaskConical },
+  { key: "trash", label: "Trash", icon: Trash2 },
+  { key: "platform", label: "Platform", icon: Settings },
 ];
 
 export function AdminView() {
@@ -203,7 +204,8 @@ export function AdminView() {
             <TabsContent value="gateways"><GatewaysTab /></TabsContent>
             <TabsContent value="events"><EventsTab /></TabsContent>
             <TabsContent value="data"><DataTab /></TabsContent>
-            <TabsContent value="apitests"><ApiTester groups={ADMIN_API_GROUPS} /></TabsContent>
+            <TabsContent value="trash"><TrashTab /></TabsContent>
+            <TabsContent value="platform"><PlatformTab /></TabsContent>
           </Tabs>
         </main>
       </div>
@@ -229,8 +231,8 @@ function OverviewTab({ data }: { data: Overview }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Users" value={data.stats.users} icon={Users} tint="text-canopy bg-canopy/10" />
         <StatCard label="Shops" value={data.stats.shops} icon={Store} tint="text-canopy bg-canopy/10" />
-        <StatCard label="Conversations" value={data.stats.conversations} icon={MessageSquare} tint="text-marigold-foreground bg-marigold/20" />
-        <StatCard label="Orders" value={data.stats.orders} icon={Package} tint="text-marigold-foreground bg-marigold/20" />
+        <StatCard label="Conversations" value={data.stats.conversations} icon={MessageSquare} tint="text-marigold-foreground dark:text-marigold bg-marigold/20" />
+        <StatCard label="Orders" value={data.stats.orders} icon={Package} tint="text-marigold-foreground dark:text-marigold bg-marigold/20" />
         <StatCard label="Platform revenue" value={money(data.stats.revenue)} icon={Package} tint="text-canopy bg-canopy/10" />
         <StatCard label="Messages stored" value={data.stats.messages} icon={MessageSquare} tint="text-canopy bg-canopy/10" />
         <StatCard label="Webhook events" value={data.stats.events} icon={Activity} tint="text-canopy bg-canopy/10" />
@@ -889,7 +891,7 @@ function MetaTab() {
       </div>
 
       {status && (
-        <Badge variant="outline" className={`rounded-full px-3 py-1 text-xs ${status.ready ? "border-transparent bg-canopy text-canopy-foreground" : "bg-marigold/20 text-marigold-foreground border-transparent"}`}>
+        <Badge variant="outline" className={`rounded-full px-3 py-1 text-xs ${status.ready ? "border-transparent bg-canopy text-canopy-foreground" : "bg-marigold/20 text-marigold-foreground dark:text-marigold border-transparent"}`}>
           {status.ready ? "Embedded Signup ready" : "Not configured — guided credential setup only"}
         </Badge>
       )}
@@ -1484,6 +1486,194 @@ function GatewaysTab() {
     <div className="space-y-6">
       <GatewayCard kind="sms" />
       <GatewayCard kind="payment" />
+    </div>
+  );
+}
+
+/** ── Admin Trash: everything any user or admin deleted, restorable ── */
+
+type TrashGroup = { model: string; rows: { id: string; label: string; detail: string; deletedAt: string }[] };
+
+const TRASH_MODEL_LABEL: Record<string, string> = {
+  User: "Users",
+  Shop: "Shops",
+  Product: "Products",
+  Order: "Orders",
+  Conversation: "Conversations",
+  GatewayConfig: "Gateways",
+  Sheet: "Sheets",
+};
+
+function TrashTab() {
+  const [groups, setGroups] = useState<TrashGroup[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ groups: TrashGroup[] }>("/api/admin/trash");
+      setGroups(res.groups.filter((g) => g.rows.length > 0));
+    } catch {
+      toast.error("Could not load the trash");
+      setGroups([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function act(model: string, id: string, action: "restore" | "purge") {
+    const key = `${model}:${id}`;
+    setBusy(key);
+    try {
+      if (action === "restore") {
+        await api.post("/api/admin/trash", { model, id });
+        toast.success("Restored — it is back in the app");
+      } else {
+        // purge: DELETE with a JSON body (the api helper doesn't send bodies on DELETE)
+        const res = await fetch("/api/admin/trash", {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ model, id }),
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(data.error ?? "Purge failed");
+        }
+        toast.success("Purged forever");
+      }
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (groups === null) return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
+        <h3 className="flex items-center gap-2 font-heading text-lg font-bold"><Trash2 className="size-5 text-canopy" /> Trash</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Nothing is ever destroyed outright — every deletion in the app (by a user or an admin) lands here first.
+          Restore puts it back into the app; purge removes it permanently.
+        </p>
+      </div>
+
+      {groups.length === 0 && (
+        <div className="rounded-3xl border-2 border-dashed py-12 text-center">
+          <CheckCircle2 className="mx-auto size-8 text-muted-foreground" />
+          <p className="mt-2 text-sm text-muted-foreground">The trash is empty.</p>
+        </div>
+      )}
+
+      {groups.map((g) => (
+        <div key={g.model} className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+          <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">{TRASH_MODEL_LABEL[g.model] ?? g.model} ({g.rows.length})</p>
+          <div className="divide-y">
+            {g.rows.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{r.label}</p>
+                  <p className="truncate text-xs text-muted-foreground">{r.detail || "—"} · deleted {timeAgo(r.deletedAt)}</p>
+                </div>
+                <div className="flex gap-1.5">
+                  <Button variant="outline" size="sm" className="gap-1.5 bg-card" disabled={busy === `${g.model}:${r.id}`} onClick={() => act(g.model, r.id, "restore")}>
+                    <RotateCcw className="size-3.5" /> Restore
+                  </Button>
+                  <Button variant="ghost" size="sm" className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy === `${g.model}:${r.id}`} onClick={() => act(g.model, r.id, "purge")}>
+                    <X className="size-3.5" /> Purge forever
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** ── Admin Platform tab: backend constants, editable without a deploy ── */
+
+type AdminPlatformSettings = {
+  maxImagesPerProduct: number;
+  maxImageKb: number;
+  lowStockThreshold: number;
+  siteOrdersEnabled: boolean;
+};
+
+function PlatformTab() {
+  const [form, setForm] = useState<AdminPlatformSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<{ platform: AdminPlatformSettings }>("/api/admin/settings")
+      .then((s) => setForm(s.platform))
+      .catch(() => toast.error("Could not load platform settings"));
+  }, []);
+
+  async function save() {
+    if (!form) return;
+    setBusy(true);
+    try {
+      const res = await api.put<{ platform: AdminPlatformSettings }>("/api/admin/settings", { platform: form });
+      setForm(res.platform);
+      toast.success("Platform settings saved — live immediately, no deploy needed");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!form) return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
+
+  const numField = (label: string, hint: string, key: keyof AdminPlatformSettings, min: number, max: number) => (
+    <div className="space-y-1.5">
+      <label className="text-xs font-semibold">{label}</label>
+      <Input
+        type="number"
+        min={min}
+        max={max}
+        value={String(form[key])}
+        onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })}
+        className="max-w-32"
+      />
+      <p className="text-xs text-muted-foreground">{hint}</p>
+    </div>
+  );
+
+  return (
+    <div className="max-w-2xl space-y-5 rounded-3xl border-2 bg-card p-6 shadow-chunky">
+      <div>
+        <h3 className="flex items-center gap-2 font-heading text-lg font-bold"><Settings className="size-5 text-canopy" /> Platform settings</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Values that used to live in backend code, now editable here — they apply everywhere instantly.
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {numField("Photos per product", "Upload limit for every shop (cost control).", "maxImagesPerProduct", 1, 10)}
+        {numField("Photo size cap (KB)", "Larger uploads are rejected — keeps pages light.", "maxImageKb", 50, 2048)}
+        {numField("Low-stock threshold", "Inventory flags a product below this count.", "lowStockThreshold", 0, 999)}
+      </div>
+
+      <div className="flex items-center justify-between rounded-2xl border bg-background px-4 py-3">
+        <div>
+          <p className="text-sm font-bold">In-app ordering on mini shops</p>
+          <p className="text-xs text-muted-foreground">Visitors can order through the app (and pay) instead of only WhatsApp.</p>
+        </div>
+        <Switch checked={form.siteOrdersEnabled} onCheckedChange={(v) => setForm({ ...form, siteOrdersEnabled: v })} aria-label="In-app ordering" />
+      </div>
+
+      <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : "Save platform settings"}
+      </Button>
     </div>
   );
 }

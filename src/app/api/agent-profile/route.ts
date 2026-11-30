@@ -4,11 +4,21 @@ import { requireShopContext, jsonError } from "@/lib/auth";
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
 
+/**
+ * The agent's exact model id is platform-internal (admin-controlled) — it is
+ * never sent to shop owners. They only see that "an AI agent" works for them.
+ */
+function publicProfile(profile: { id: string; enabled: boolean; tone: string; greeting: string; businessFacts: string; handoffRules: string; faq: string } | null) {
+  if (!profile) return null;
+  const { id: _id, ...rest } = profile;
+  return { ...rest, engine: "built-in" as const };
+}
+
 export async function GET() {
   const ctx = await requireShopContext();
   if (!ctx) return jsonError("Sign in first.", 401);
   const profile = await db.agentProfile.findUnique({ where: { shopId: ctx.shop.id } });
-  return Response.json({ profile });
+  return Response.json({ profile: publicProfile(profile) });
 }
 
 export async function PATCH(req: Request) {
@@ -23,7 +33,7 @@ export async function PATCH(req: Request) {
   if (body.greeting !== undefined) data.greeting = String(body.greeting);
   if (body.businessFacts !== undefined) data.businessFacts = String(body.businessFacts);
   if (body.handoffRules !== undefined) data.handoffRules = String(body.handoffRules);
-  if (body.modelName !== undefined) data.modelName = String(body.modelName);
+  // note: modelName is intentionally NOT client-settable — admins choose it
   if (body.faq !== undefined) {
     // normalize & store FAQ list
     let faq: { q: string; a: string }[] = [];
@@ -43,5 +53,5 @@ export async function PATCH(req: Request) {
     create: { shopId: ctx.shop.id, ...data },
     update: data,
   });
-  return Response.json({ profile });
+  return Response.json({ profile: publicProfile(profile) });
 }

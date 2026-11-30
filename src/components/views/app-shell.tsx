@@ -15,7 +15,6 @@ import {
   Inbox,
   ClipboardList,
   Bot,
-  Workflow,
   PlugZap,
   Settings,
   Moon,
@@ -24,14 +23,13 @@ import {
   Menu,
   ExternalLink,
   BookOpen,
-  FlaskConical,
+  Boxes,
 } from "lucide-react";
-import { ApiTester, USER_API_GROUPS } from "@/components/views/api-tester";
 import { DashboardView } from "@/components/views/dashboard";
 import { InboxView } from "@/components/views/inbox";
 import { OrdersView } from "@/components/views/orders";
 import { AgentBrainView } from "@/components/views/agent-brain";
-import { FlowCanvasView } from "@/components/views/flow-canvas";
+import { InventoryView } from "@/components/views/inventory";
 import { ShopBuilderView } from "@/components/views/shop-builder";
 import { IntegrationsView } from "@/components/views/integrations";
 import { SettingsView } from "@/components/views/settings";
@@ -48,11 +46,10 @@ const NAV = [
   { key: "inbox", label: "Inbox", icon: Inbox, badge: "needsYou" as const },
   { key: "orders", label: "Orders", icon: ClipboardList },
   { key: "agent", label: "Agent brain", icon: Bot },
-  { key: "flow", label: "Flow canvas", icon: Workflow },
   { key: "shop", label: "Shop builder", icon: Store },
+  { key: "inventory", label: "Inventory", icon: Boxes },
   { key: "integrations", label: "Integrations", icon: PlugZap },
   { key: "settings", label: "Settings", icon: Settings },
-  { key: "api", label: "API tests", icon: FlaskConical },
 ];
 
 export function AppShell({ route }: { route: string }) {
@@ -211,16 +208,14 @@ function PageView({ sub, dash, refreshDash }: { sub: string; dash: DashboardData
       return <OrdersView />;
     case "agent":
       return <AgentBrainView />;
-    case "flow":
-      return <FlowCanvasView />;
+    case "inventory":
+      return <InventoryView />;
     case "shop":
       return <ShopBuilderView />;
     case "integrations":
       return <IntegrationsView />;
     case "settings":
       return <SettingsView />;
-    case "api":
-      return <ApiTester groups={USER_API_GROUPS} />;
     default:
       return (
         <div className="rounded-2xl border bg-card p-10 text-center shadow-chunky">
@@ -267,7 +262,7 @@ function AgentStatusChip({ enabled }: { enabled: boolean }) {
     <Badge
       variant="outline"
       className={`hidden gap-1.5 rounded-full px-3 py-1.5 md:inline-flex ${
-        enabled ? "border-transparent bg-canopy text-canopy-foreground" : "border-marigold/40 bg-marigold/15 text-marigold-foreground"
+        enabled ? "border-transparent bg-canopy text-canopy-foreground" : "border-marigold/40 bg-marigold/15 text-marigold-foreground dark:text-marigold"
       }`}
     >
       <span className={`size-2 rounded-full ${enabled ? "bg-marigold" : "bg-warning"}`} />

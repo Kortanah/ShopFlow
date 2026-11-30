@@ -24,6 +24,7 @@ type Product = {
   description: string | null;
   price: number;
   imageUrl: string | null;
+  images: string[] | null;
   category: string | null;
   stock: number;
   active: boolean;
@@ -47,6 +48,16 @@ type FullShop = {
 };
 
 const SAMPLE_IMAGES = ["/demo/bread.jpg", "/demo/sneakers.jpg", "/demo/skincare.jpg"];
+
+/** Admin-configured limits (platform settings) — fetched by the product editor. */
+async function fetchImageLimits(): Promise<{ maxImagesPerProduct: number; maxImageKb: number }> {
+  try {
+    const cfg = await api.get<{ maxImagesPerProduct: number; maxImageKb: number }>("/api/shop/inventory-config");
+    return { maxImagesPerProduct: cfg.maxImagesPerProduct, maxImageKb: cfg.maxImageKb };
+  } catch {
+    return { maxImagesPerProduct: 5, maxImageKb: 600 };
+  }
+}
 
 /** Downscale an image file to a ≤512px PNG data URL. */
 async function fileToPngDataUrl(file: File, max = 512): Promise<string> {
@@ -436,11 +447,16 @@ function ProductEditor({
 }) {
   const isNew = editing === "new";
   const p = editing && editing !== "new" ? editing : null;
-  const [form, setForm] = useState({ name: "", price: "", stock: "20", category: "", description: "", imageUrl: "" });
+  const [form, setForm] = useState({ name: "", price: "", stock: "20", category: "", description: "", images: [] as string[] });
+  const [imgUrl, setImgUrl] = useState("");
+  const [limits, setLimits] = useState({ maxImagesPerProduct: 5, maxImageKb: 600 });
+  const [imgBusy, setImgBusy] = useState(false);
+  const imgInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    void fetchImageLimits().then(setLimits);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (editing === "new") setForm({ name: "", price: "", stock: "20", category: "", description: "", imageUrl: "" });
+    if (editing === "new") setForm({ name: "", price: "", stock: "20", category: "", description: "", images: [] });
     else if (p)
       setForm({
         name: p.name,
@@ -448,10 +464,40 @@ function ProductEditor({
         stock: String(p.stock),
         category: p.category ?? "",
         description: p.description ?? "",
-        imageUrl: p.imageUrl ?? "",
+        images: p.images?.length ? p.images : p.imageUrl ? [p.imageUrl] : [],
       });
-     
-  }, [editing]);
+  }, [editing, p]);
+
+  /** Add a photo: uploaded files are downscaled to a compact data URL first. */
+  async function addImage(fileOrUrl: File | string) {
+    if (form.images.length >= limits.maxImagesPerProduct) {
+      toast.error(`Up to ${limits.maxImagesPerProduct} photos per product`);
+      return;
+    }
+    try {
+      setImgBusy(true);
+      let dataUrl: string;
+      if (typeof fileOrUrl === "string") {
+        dataUrl = fileOrUrl.trim();
+        if (!/^(https?:\/\/|\/demo\/)/.test(dataUrl)) {
+          toast.error("Enter a full image URL (https://…)");
+          return;
+        }
+      } else {
+        dataUrl = await fileToPngDataUrl(fileOrUrl);
+        if (dataUrl.length * 0.75 > limits.maxImageKb * 1024) {
+          toast.error(`That photo is too large (over ${limits.maxImageKb} KB after compression)`);
+          return;
+        }
+      }
+      setForm((f) => ({ ...f, images: [...f.images, dataUrl] }));
+      setImgUrl("");
+    } catch {
+      toast.error("Could not add that photo");
+    } finally {
+      setImgBusy(false);
+    }
+  }
 
   async function save() {
     const payload = {
@@ -460,15 +506,15 @@ function ProductEditor({
       stock: Number(form.stock) || 0,
       category: form.category || undefined,
       description: form.description || undefined,
-      imageUrl: form.imageUrl || undefined,
+      images: form.images,
     };
     try {
       if (isNew) await api.post("/api/products", payload);
       else if (p) await api.patch(`/api/products/${p.id}`, payload);
       toast.success(isNew ? "Product added" : "Product updated");
       onSaved();
-    } catch {
-      toast.error("Could not save the product");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the product");
     }
   }
 
@@ -502,18 +548,57 @@ function ProductEditor({
             <Textarea id="pe-desc" rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="48h fermented, stone-baked every morning." />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pe-img">Photo URL</Label>
-            <Input id="pe-img" value={form.imageUrl} onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))} placeholder="https://… or /demo/bread.jpg" />
+            <Label>Photos ({form.images.length}/{limits.maxImagesPerProduct})</Label>
+            {form.images.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {form.images.map((src, i) => (
+                  <div key={i} className="group relative">
+                    <img src={src} alt={`Photo ${i + 1}`} className={`size-16 rounded-xl border-2 object-cover ${i === 0 ? "border-canopy" : ""}`} />
+                    {i === 0 && <span className="absolute inset-x-0 bottom-0 rounded-b-xl bg-canopy/85 py-0.5 text-center text-[9px] font-bold text-canopy-foreground">cover</span>}
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, images: f.images.filter((_, j) => j !== i) }))}
+                      className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-destructive text-white shadow-chunky"
+                      aria-label={`Remove photo ${i + 1}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <input
+              ref={imgInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              aria-label="Upload a product photo"
+              onChange={(e) => e.target.files?.[0] && addImage(e.target.files[0])}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" className="gap-1.5 bg-card" onClick={() => imgInputRef.current?.click()} disabled={imgBusy || form.images.length >= limits.maxImagesPerProduct}>
+                {imgBusy ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} Upload
+              </Button>
+              <Input
+                value={imgUrl}
+                onChange={(e) => setImgUrl(e.target.value)}
+                placeholder="…or paste an image URL"
+                className="h-9 max-w-56 flex-1 text-xs"
+                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), imgUrl.trim() && addImage(imgUrl))}
+              />
+              <Button type="button" variant="outline" size="sm" className="bg-card" onClick={() => imgUrl.trim() && addImage(imgUrl)} disabled={imgBusy || !imgUrl.trim() || form.images.length >= limits.maxImagesPerProduct}>
+                Add
+              </Button>
+            </div>
             <div className="flex items-center gap-2 pt-1">
-              <span className="text-xs text-muted-foreground">Sample photos:</span>
-              {SAMPLE_IMAGES.map((s) => (
-                <button key={s} type="button" onClick={() => setForm((f) => ({ ...f, imageUrl: s }))} className="overflow-hidden rounded-lg border-2 transition-colors hover:border-marigold">
-                  { }
-                  <img src={s} alt="sample" className="size-10 object-cover" />
+              <span className="text-xs text-muted-foreground">Samples:</span>
+              {SAMPLE_IMAGES.map((sm) => (
+                <button key={sm} type="button" onClick={() => addImage(sm)} disabled={form.images.length >= limits.maxImagesPerProduct} className="overflow-hidden rounded-lg border-2 transition-colors hover:border-marigold disabled:opacity-40">
+                  <img src={sm} alt="sample" className="size-10 object-cover" />
                 </button>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">In production, uploads go to cloud storage — paste any image URL here.</p>
+            <p className="text-xs text-muted-foreground">The first photo is the cover. Extra photos show in the mini shop — customers swipe through them.</p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" className="bg-card" onClick={onClose}>

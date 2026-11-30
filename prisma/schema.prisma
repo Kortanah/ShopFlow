@@ -15,12 +15,13 @@ model User {
   name         String?
   passwordHash String?
   provider     String       @default("email") // email | google-demo
-  role         String       @default("user")  // user | admin (admin = platform developer)
-  suspended    Boolean      @default(false)  // admins can block sign-in
+  role         String       @default("user") // user | admin (admin = platform developer)
+  suspended    Boolean      @default(false) // admins can block sign-in
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   sessions     Session[]
   memberships  ShopMember[]
+  deletedAt    DateTime?
 
   @@index([role])
 }
@@ -36,13 +37,14 @@ model Session {
 
 // v1: one owner per shop; memberships table doubles as user_roles
 model ShopMember {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   shopId    String
-  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role      String   @default("owner") // owner | staff
-  createdAt DateTime @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String    @default("owner") // owner | staff
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
 
   @@unique([shopId, userId])
 }
@@ -50,40 +52,40 @@ model ShopMember {
 // ── Shop & catalog ──────────────────────────────────────────────────────────
 
 model Shop {
-  id              String   @id @default(cuid())
-  name            String
-  slug            String   @unique // doubles as the shop's subdomain: slug.shopflow.app
-  tagline         String?
-  about           String?
-  address         String?
-  hours           String?
-  logoUrl         String?  // uploaded logo, used across the mini shop + PWA icon
-  whatsappNumber  String?
-  whatsappStatus  String   @default("disconnected") // disconnected | pending | connected
-  whatsappEnabled Boolean  @default(true) // show the WhatsApp button on the mini shop
-  waPhoneNumberId String?  // Meta Cloud API — phone number id (real connection)
-  waBusinessAccountId String? // Meta Cloud API — WhatsApp business account id
-  waAccessToken   String?  // Meta Cloud API — system-user access token, server-side only
-  waAppSecret     String?  // Meta Cloud API — app secret for webhook signature checks
-  whatsappVerifyToken String? // per-shop webhook verification token (Meta callback URL check)
-  waAppId         String?  // Meta app that issued the token & receives the webhooks
-  waTokenExpiresAt DateTime? // when the stored Cloud API token expires (null = long-lived)
-  waSubscribedAt   DateTime? // when the app was last subscribed to the WABA's webhooks
-  waLifecycleNote  String?  // human-readable result of the last connection auto-check
-  telegramBotUsername String?
-  telegramBotToken    String? // BotFather token, server-side only
-  telegramWebhookSecret String? @default("") // X-Telegram-Bot-Api-Secret-Token check
-  telegramStatus  String   @default("disconnected") // disconnected | connected
-  telegramEnabled Boolean  @default(true) // show the Telegram button on the mini shop
-  currency        String   @default("USD")
-  country         String?  // business country, ISO 3166-1 alpha-2 (drives phone dial code + currency suggestion)
-  accent          String   @default("marigold") // theme accent key
-  usePlatformPayments Boolean @default(false) // opt-in: let the platform's payment gateway collect on the shop's behalf (fee applies)
-  published       Boolean  @default(false)
-  onboardingStep  Int      @default(0)
-  onboardingDone  Boolean  @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                    String    @id @default(cuid())
+  name                  String
+  slug                  String    @unique // doubles as the shop's subdomain: slug.shopflow.app
+  tagline               String?
+  about                 String?
+  address               String?
+  hours                 String?
+  logoUrl               String? // uploaded logo, used across the mini shop + PWA icon
+  whatsappNumber        String?
+  whatsappStatus        String    @default("disconnected") // disconnected | pending | connected
+  whatsappEnabled       Boolean   @default(true) // show the WhatsApp button on the mini shop
+  waPhoneNumberId       String? // Meta Cloud API — phone number id (real connection)
+  waBusinessAccountId   String? // Meta Cloud API — WhatsApp business account id
+  waAccessToken         String? // Meta Cloud API — system-user access token, server-side only
+  waAppSecret           String? // Meta Cloud API — app secret for webhook signature checks
+  whatsappVerifyToken   String? // per-shop webhook verification token (Meta callback URL check)
+  waAppId               String? // Meta app that issued the token & receives the webhooks
+  waTokenExpiresAt      DateTime? // when the stored Cloud API token expires (null = long-lived)
+  waSubscribedAt        DateTime? // when the app was last subscribed to the WABA's webhooks
+  waLifecycleNote       String? // human-readable result of the last connection auto-check
+  telegramBotUsername   String?
+  telegramBotToken      String? // BotFather token, server-side only
+  telegramWebhookSecret String?   @default("") // X-Telegram-Bot-Api-Secret-Token check
+  telegramStatus        String    @default("disconnected") // disconnected | connected
+  telegramEnabled       Boolean   @default(true) // show the Telegram button on the mini shop
+  currency              String    @default("USD")
+  country               String? // business country, ISO 3166-1 alpha-2 (drives phone dial code + currency suggestion)
+  accent                String    @default("marigold") // theme accent key
+  usePlatformPayments   Boolean   @default(false) // opt-in: let the platform's payment gateway collect on the shop's behalf (fee applies)
+  published             Boolean   @default(false)
+  onboardingStep        Int       @default(0)
+  onboardingDone        Boolean   @default(false)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   members       ShopMember[]
   products      Product[]
@@ -94,87 +96,94 @@ model Shop {
   sheets        Sheet[]
   events        ChannelEvent[]
   outbound      OutboundMessage[]
+  deletedAt     DateTime?
 }
 
 model Product {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   shopId      String
-  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shop        Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   name        String
   description String?
   price       Float
-  imageUrl    String?
+  imageUrl    String? // cover image (kept in sync with images[0])
+  images      String    @default("[]") // JSON: extra product photos for the mini-shop gallery
   category    String?
-  stock       Int      @default(20)
-  active      Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  stock       Int       @default(20)
+  active      Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 }
 
 // ── Agent brain ─────────────────────────────────────────────────────────────
 
 model AgentProfile {
-  id           String   @id @default(cuid())
-  shopId       String   @unique
-  shop         Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  enabled      Boolean  @default(true)
-  tone         String   @default("warm")     // warm | playful | concise | formal
-  greeting     String   @default("Hi! Welcome to our shop 👋 How can I help you today?")
-  businessFacts String  @default("")
-  faq          String   @default("[]")        // JSON: [{ q, a }]
-  handoffRules String   @default("If the customer asks for a human, sounds upset, or asks something you cannot answer from the provided info, hand off to the owner.")
-  modelName    String   @default("glm-4.6")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String    @id @default(cuid())
+  shopId        String    @unique
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  enabled       Boolean   @default(true)
+  tone          String    @default("warm") // warm | playful | concise | formal
+  greeting      String    @default("Hi! Welcome to our shop 👋 How can I help you today?")
+  businessFacts String    @default("")
+  faq           String    @default("[]") // JSON: [{ q, a }]
+  handoffRules  String    @default("If the customer asks for a human, sounds upset, or asks something you cannot answer from the provided info, hand off to the owner.")
+  modelName     String    @default("glm-4.6")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
 }
 
 // ── Flow canvas ─────────────────────────────────────────────────────────────
 
 model Flow {
-  id     String  @id @default(cuid())
-  shopId String
-  shop   Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  name   String  @default("Main flow")
-  active Boolean @default(true)
-  nodes  String  @default("[]") // JSON
-  edges  String  @default("[]") // JSON
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id        String    @id @default(cuid())
+  shopId    String
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name      String    @default("Main flow")
+  active    Boolean   @default(true)
+  nodes     String    @default("[]") // JSON
+  edges     String    @default("[]") // JSON
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 }
 
 // ── Conversations & messages ────────────────────────────────────────────────
 
 model Conversation {
-  id            String   @id @default(cuid())
-  shopId        String
-  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  customerName  String
-  customerPhone String
-  channel       String   @default("whatsapp") // whatsapp | telegram | test
-  status        String   @default("agent")    // agent | needs_owner | owner
-  simulated     Boolean  @default(false)      // sandbox/test conversation — real API delivery is skipped
-  handoffReason String?
-  unreadForOwner Int     @default(0)
-  lastMessageAt DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id             String   @id @default(cuid())
+  shopId         String
+  shop           Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerName   String
+  customerPhone  String
+  channel        String   @default("whatsapp") // whatsapp | telegram | test
+  status         String   @default("agent") // agent | needs_owner | owner
+  simulated      Boolean  @default(false) // sandbox/test conversation — real API delivery is skipped
+  handoffReason  String?
+  unreadForOwner Int      @default(0)
+  lastMessageAt  DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  messages Message[]
-  orders   Order[]
+  messages  Message[]
+  orders    Order[]
+  deletedAt DateTime?
 
   @@index([shopId, channel, status])
   @@index([shopId, lastMessageAt])
 }
 
 model Message {
-  id             String   @id @default(cuid())
+  id             String       @id @default(cuid())
   conversationId String
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  role           String   // customer | agent | owner | system
+  role           String // customer | agent | owner | system
   content        String
-  meta           String?  // JSON: agent trace (knowledge used, tool calls, handoff), delivery state
-  createdAt      DateTime @default(now())
+  meta           String? // JSON: agent trace (knowledge used, tool calls, handoff), delivery state
+  createdAt      DateTime     @default(now())
+  deletedAt      DateTime?
 
   @@index([conversationId, createdAt])
 }
@@ -182,20 +191,23 @@ model Message {
 // ── Orders ──────────────────────────────────────────────────────────────────
 
 model Order {
-  id             String   @id @default(cuid())
+  id             String        @id @default(cuid())
   shopId         String
-  shop           Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
   conversationId String?
   conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   customerName   String
   customerPhone  String?
-  items          String   // JSON: [{ productId, name, qty, price }]
+  items          String // JSON: [{ productId, name, qty, price }]
   total          Float
-  status         String   @default("new") // new | confirmed | fulfilled | cancelled
-  source         String   @default("chat") // chat | site
+  status         String        @default("new") // new | confirmed | fulfilled | cancelled
+  source         String        @default("chat") // chat | site | webapp
+  paymentMethod  String? // "platform:<provider>" | "on_delivery" — how the customer pays
+  paymentStatus  String        @default("unpaid") // unpaid | processing | paid | failed
   note           String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
 
   @@index([shopId, status, createdAt])
 }
@@ -203,15 +215,16 @@ model Order {
 // ── Channel pipeline (durable inbox: WhatsApp + Telegram) ───────────────────
 
 model ChannelEvent {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   shopId            String?
-  shop              Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
-  channel           String   @default("whatsapp") // whatsapp | telegram
-  providerMessageId String   @unique // idempotency key
-  payload           String   // raw webhook payload, stored before processing
-  status            String   @default("received") // received | processed | failed | duplicate
+  shop              Shop?     @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  channel           String    @default("whatsapp") // whatsapp | telegram
+  providerMessageId String    @unique // idempotency key
+  payload           String // raw webhook payload, stored before processing
+  status            String    @default("received") // received | processed | failed | duplicate
   error             String?
-  receivedAt        DateTime @default(now())
+  receivedAt        DateTime  @default(now())
+  deletedAt         DateTime?
 
   @@index([shopId, receivedAt])
 }
@@ -220,53 +233,57 @@ model ChannelEvent {
 
 model SystemSetting {
   key       String   @id
-  value     String   // JSON
+  value     String // JSON
   updatedAt DateTime @updatedAt
 }
 
 /// Admin-configured external gateway (SMS or payment). Credentials are stored
 /// encrypted in the vault (enc.v1) — never returned to browsers, only masks.
 model GatewayConfig {
-  id          String   @id @default(cuid())
-  kind        String   // "sms" | "payment"
-  provider    String   // preset id: twilio | vonage | africastalking | termii | messagebird | stripe | paystack | flutterwave | paypal | razorpay | custom
-  label       String   @default("") // display name (custom gateways name themselves)
-  baseUrl     String   @default("") // custom gateways: API base URL
-  credentials String   @default("") // encrypted JSON { field: value } per the provider's field schema
-  isActive    Boolean  @default(false)
-  feePercent  Float?   // payment gateways only: platform fee % charged to shops using platform payments
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id          String    @id @default(cuid())
+  kind        String // "sms" | "payment"
+  provider    String // preset id: twilio | vonage | africastalking | termii | messagebird | stripe | paystack | flutterwave | paypal | razorpay | custom
+  label       String    @default("") // display name (custom gateways name themselves)
+  baseUrl     String    @default("") // custom gateways: API base URL
+  credentials String    @default("") // encrypted JSON { field: value } per the provider's field schema
+  isActive    Boolean   @default(false)
+  feePercent  Float? // payment gateways only: platform fee % charged to shops using platform payments
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 }
 
 model OutboundMessage {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   shopId            String
-  shop              Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shop              Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   conversationId    String
-  provider          String   @default("simulated") // simulated | meta
+  provider          String    @default("simulated") // simulated | meta
   providerMessageId String?
-  state             String   @default("queued")    // queued | sent | delivered | read | failed
-  error             String?  // provider failure reason (real delivery receipts)
+  state             String    @default("queued") // queued | sent | delivered | read | failed
+  error             String? // provider failure reason (real delivery receipts)
   body              String
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
+  deletedAt         DateTime?
 }
 
 // ── Google Sheets (simulated connector, server-only access) ─────────────────
 
 model Sheet {
-  id      String @id @default(cuid())
-  shopId  String
-  shop    Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  name    String
-  columns String // JSON: ["SKU", "Product", "Stock", "Price"]
-  rows    SheetRow[]
+  id        String     @id @default(cuid())
+  shopId    String
+  shop      Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name      String
+  columns   String // JSON: ["SKU", "Product", "Stock", "Price"]
+  rows      SheetRow[]
+  deletedAt DateTime?
 }
 
 model SheetRow {
-  id       String  @id @default(cuid())
-  sheetId  String
-  sheet    Sheet   @relation(fields: [sheetId], references: [id], onDelete: Cascade)
-  rowIndex Int
-  cells    String  // JSON array of cell values
+  id        String    @id @default(cuid())
+  sheetId   String
+  sheet     Sheet     @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  rowIndex  Int
+  cells     String // JSON array of cell values
+  deletedAt DateTime?
 }

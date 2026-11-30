@@ -20,7 +20,7 @@ type Profile = {
   businessFacts: string;
   handoffRules: string;
   faq: string;
-  modelName: string;
+  engine?: string;
 };
 
 type TestMsg = {
@@ -40,6 +40,7 @@ const TONES = [
 export function AgentBrainView() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [faq, setFaq] = useState<{ q: string; a: string }[]>([]);
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmSave, setConfirmSave] = useState(false);
 
@@ -63,7 +64,7 @@ export function AgentBrainView() {
     if (!profile) return;
     setSaving(true);
     try {
-      const res = await api.patch<{ profile: Profile }>("/api/agent-profile", { ...profile, faq });
+      const res = await api.patch<{ profile: Profile }>("/api/agent-profile", { ...profile, faq, modelName: undefined });
       setProfile(res.profile);
       toast.success("Agent brain updated 🧠");
     } catch (e) {
@@ -159,29 +160,80 @@ export function AgentBrainView() {
                 <Plus className="size-3.5" /> Add
               </Button>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {faq.map((f, i) => (
-                <div key={i} className="grid gap-2 rounded-2xl border bg-background p-3 sm:grid-cols-[1fr_1.4fr_36px] sm:items-end">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Question</Label>
-                    <Input value={f.q} onChange={(e) => setFaq((cur) => cur.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))} placeholder="Do you deliver?" />
+            <CardContent className="relative space-y-3">
+              {/* tap-anywhere-outside to close the expanded FAQ */}
+              {openFaq !== null && (
+                <div
+                  className="fixed inset-0 z-20 cursor-default"
+                  aria-hidden="true"
+                  onClick={() => setOpenFaq(null)}
+                  onMouseDown={() => setOpenFaq(null)}
+                />
+              )}
+              {faq.map((f, i) =>
+                openFaq === i ? (
+                  <div key={i} className="relative z-30 space-y-2.5 rounded-2xl border-2 border-canopy/50 bg-background p-3.5 shadow-lift">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Question</Label>
+                      <Textarea
+                        rows={2}
+                        value={f.q}
+                        onChange={(e) => setFaq((cur) => cur.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))}
+                        placeholder="Do you deliver?"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Answer</Label>
+                      <Textarea
+                        rows={4}
+                        value={f.a}
+                        onChange={(e) => setFaq((cur) => cur.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))}
+                        placeholder="Yes — free within 3 km over $20."
+                      />
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => {
+                          setFaq((cur) => cur.filter((_, j) => j !== i));
+                          setOpenFaq(null);
+                        }}
+                        aria-label={`Remove FAQ ${i + 1}`}
+                      >
+                        <Trash2 className="size-4" /> Remove
+                      </Button>
+                      <Button variant="outline" size="sm" className="bg-card" onClick={() => setOpenFaq(null)}>
+                        Done
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">Tap anywhere outside to close.</p>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Answer</Label>
-                    <Input value={f.a} onChange={(e) => setFaq((cur) => cur.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))} placeholder="Yes — free within 3 km over $20." />
-                  </div>
-                  <Button variant="ghost" size="icon" className="mb-0.5" onClick={() => setFaq((cur) => cur.filter((_, j) => j !== i))} aria-label={`Remove FAQ ${i + 1}`}>
-                    <Trash2 className="size-4" />
-                  </Button>
-                </div>
-              ))}
+                ) : (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setOpenFaq(i)}
+                    className="flex w-full items-start gap-2.5 rounded-2xl border bg-background p-3 text-left transition-colors hover:bg-muted"
+                    aria-label={`Edit FAQ ${i + 1}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold">{f.q || "(untitled question)"}</span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">{f.a || "No answer yet"}</span>
+                    </span>
+                    <Trash2 className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+                  </button>
+                )
+              )}
               {faq.length === 0 && <p className="text-sm text-muted-foreground">No FAQ yet — add the questions customers ask every day.</p>}
             </CardContent>
           </Card>
 
           <div className="flex items-center justify-between rounded-2xl border-2 bg-card px-5 py-4 shadow-chunky">
-            <p className="text-xs text-muted-foreground">
-              Model: <span className="font-mono font-bold text-foreground">{profile.modelName}</span> via the built-in AI gateway
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Sparkles className="size-3.5 text-marigold" /> Runs on our built-in AI agent — no setup, no keys, always on.
             </p>
             <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={saving}>
               {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save brain
@@ -280,7 +332,7 @@ function TestChat({ enabled }: { enabled: boolean }) {
                   </div>
                   {(m.trace?.tools?.length || m.trace?.knowledge?.length || m.handoff) && (
                     <div className="flex flex-wrap justify-end gap-1">
-                      {m.handoff && <span className="rounded-full bg-marigold/20 px-2 py-0.5 text-[10px] font-bold text-marigold-foreground">hand-off</span>}
+                      {m.handoff && <span className="rounded-full bg-marigold/20 px-2 py-0.5 text-[10px] font-bold text-marigold-foreground dark:text-marigold">hand-off</span>}
                       {(m.trace?.knowledge ?? []).map((k) => (
                         <span key={k} className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">📚 {k}</span>
                       ))}

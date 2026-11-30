@@ -14,7 +14,7 @@ import { ArrowLeft, Check, CheckCheck, Loader2, MessageCircle, MessageSquarePlus
 import { CHANNEL_LABEL } from "@/lib/channels";
 
 function ChannelIcon({ channel, className = "" }: { channel: string; className?: string }) {
-  if (channel === "telegram") return <Send className={`size-3 text-sky-600 ${className}`} aria-label="Telegram" />;
+  if (channel === "telegram") return <Send className={`size-3 text-sky-600 dark:text-sky-400 ${className}`} aria-label="Telegram" />;
   if (channel === "test") return <Sparkles className={`size-3 text-muted-foreground ${className}`} aria-label="Test" />;
   return <MessageCircle className={`size-3 text-canopy ${className}`} aria-label="WhatsApp" />;
 }
@@ -273,7 +273,7 @@ function ChatPanel({ convId, convs, onChange, onBack }: { convId: string; convs:
 
       {/* Handoff banner */}
       {status === "needs_owner" && conv?.handoffReason && (
-        <div className="flex items-start gap-2.5 border-b bg-marigold/15 px-4 py-2.5 text-xs text-marigold-foreground">
+        <div className="flex items-start gap-2.5 border-b bg-marigold/15 px-4 py-2.5 text-xs text-marigold-foreground dark:text-marigold">
           <Sparkles className="mt-0.5 size-3.5 shrink-0" />
           <span><strong>Hand-off:</strong> {conv.handoffReason}</span>
         </div>

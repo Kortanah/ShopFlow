@@ -49,8 +49,8 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
   const stats = [
     { label: "Chats today", value: dash?.stats.chatsToday ?? 0, icon: MessageSquare, tint: "text-canopy bg-canopy/10" },
     { label: "Messages today", value: dash?.stats.messagesToday ?? 0, icon: Inbox, tint: "text-canopy bg-canopy/10" },
-    { label: "Orders today", value: dash?.stats.ordersToday ?? 0, icon: Package, tint: "text-marigold-foreground bg-marigold/20" },
-    { label: "Revenue today", value: money(dash?.stats.revenueToday ?? 0, shop?.currency), icon: Package, tint: "text-marigold-foreground bg-marigold/20", raw: true },
+    { label: "Orders today", value: dash?.stats.ordersToday ?? 0, icon: Package, tint: "text-marigold-foreground dark:text-marigold bg-marigold/20" },
+    { label: "Revenue today", value: money(dash?.stats.revenueToday ?? 0, shop?.currency), icon: Package, tint: "text-marigold-foreground dark:text-marigold bg-marigold/20", raw: true },
   ];
 
   return (
@@ -121,7 +121,7 @@ export function DashboardView({ dash, refreshDash }: { dash: DashboardData | nul
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
-                    {c.channel === "telegram" ? <Send className="size-3 shrink-0 text-sky-600" aria-label="Telegram" /> : <MessageSquare className="size-3 shrink-0 text-canopy" aria-label="WhatsApp" />}
+                    {c.channel === "telegram" ? <Send className="size-3 shrink-0 text-sky-600 dark:text-sky-400" aria-label="Telegram" /> : <MessageSquare className="size-3 shrink-0 text-canopy" aria-label="WhatsApp" />}
                     <span className="truncate text-sm font-semibold">{c.customerName}</span>
                     <StatusBadge status={c.status} />
                   </span>
