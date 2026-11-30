@@ -11,6 +11,7 @@ import { AppShell } from "@/components/views/app-shell";
 import { MiniShopView } from "@/components/views/mini-shop";
 import { DocsView } from "@/components/views/docs";
 import { AdminView } from "@/components/views/admin";
+import { AdminLoginView } from "@/components/views/admin-login";
 
 /**
  * On first load, figure out which shop (if any) the current URL points at:
@@ -65,6 +66,7 @@ export function ShopFlowApp() {
       "/app/integrations": "Integrations · ShopFlow",
       "/app/settings": "Settings · ShopFlow",
       "/admin": "ShopFlow",
+      "/admin/login": "Admin portal · ShopFlow",
     };
     const slugMatch = route.match(/^\/s\/(.+)$/);
     document.title = slugMatch ? "Mini shop · ShopFlow" : (titles[route] ?? "ShopFlow");
@@ -129,6 +131,8 @@ export function ShopFlowApp() {
     <SessionProvider>
       {subdomainView ?? (route === "/auth" ? (
         <AuthView />
+      ) : route === "/admin/login" ? (
+        <AdminLoginView />
       ) : route === "/onboarding" ? (
         <OnboardingView />
       ) : route === "/docs" ? (

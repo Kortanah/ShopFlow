@@ -71,7 +71,7 @@ export function AdminView() {
 
   useEffect(() => {
     if (loading) return;
-    if (!user) navigate("/auth");
+    if (!user) navigate("/admin/login");
   }, [loading, user]);
 
   const load = useCallback(async () => {

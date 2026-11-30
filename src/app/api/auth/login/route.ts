@@ -15,6 +15,11 @@ export async function POST(req: Request) {
   if (user.suspended) {
     return jsonError("This account has been suspended. Contact the ShopFlow team.", 403);
   }
+  // The user-facing portal is for shop owners/staff only. Check comes AFTER the
+  // password check so it never reveals which emails are admin accounts.
+  if (user.role === "admin") {
+    return jsonError("This is the shop-owner sign-in. Admin accounts sign in from the ShopFlow admin portal.", 403);
+  }
   await createSession(user.id);
   return Response.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
 }
