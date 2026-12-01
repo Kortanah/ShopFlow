@@ -323,21 +323,21 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
           </button>
         </div>
 
-        {/* Name line: logo avatar overlapping the banner edge, name + tagline beside it */}
+        {/* Name line: logo avatar + name sit BELOW the banner — no overlap */}
         <div className="mx-auto max-w-3xl px-4">
-          <div className="-mt-9 flex items-end gap-3.5">
+          <div className="mt-4 flex items-center gap-3.5">
             {shop.logoUrl ? (
               <img
                 src={shop.logoUrl}
                 alt={`${shop.name} logo`}
-                className="size-20 shrink-0 rounded-3xl border-4 border-background bg-card object-cover shadow-chunky"
+                className="size-16 shrink-0 rounded-3xl border-2 border-border bg-card object-cover shadow-chunky sm:size-20 sm:border-4 sm:border-background"
               />
             ) : (
-              <span className="grid size-20 shrink-0 place-items-center rounded-3xl border-4 border-background text-3xl shadow-chunky" style={{ background: accent }}>
+              <span className="grid size-16 shrink-0 place-items-center rounded-3xl border-2 border-border text-3xl shadow-chunky sm:size-20 sm:border-4 sm:border-background" style={{ background: accent }}>
                 🛍️
               </span>
             )}
-            <div className="min-w-0 pb-1">
+            <div className="min-w-0">
               <h1 className="font-heading text-2xl font-extrabold leading-tight sm:text-3xl">{shop.name}</h1>
               {shop.tagline && <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{shop.tagline}</p>}
             </div>
@@ -975,20 +975,17 @@ function CheckoutSheet({
             <div className="space-y-3 text-sm">
               <div className="grid gap-2">
                 <div className="flex gap-2">
-                  {/* Country code — defaults to the visitor's country, pick another any time */}
-                  <CountrySelect compact value={countryIso} onChange={(iso) => setCountryIso(iso)} />
-                  <div className="relative flex-1">
-                    {dial && <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground">+{dial}</span>}
-                    <Input
-                      value={phoneDigits}
-                      onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, "").slice(0, 12))}
-                      inputMode="tel"
-                      placeholder="555 000 1234"
-                      className="h-12 text-base font-semibold"
-                      aria-label="Phone number"
-                      autoFocus
-                    />
-                  </div>
+                  {/* Left: country chip — flag + dial code, scroll to pick another. Right: the real number. */}
+                  <CountrySelect compact className="h-12" value={countryIso} onChange={(iso) => setCountryIso(iso)} />
+                  <Input
+                    value={phoneDigits}
+                    onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, "").slice(0, 12))}
+                    inputMode="tel"
+                    placeholder="555 000 1234"
+                    className="h-12 flex-1 text-base font-semibold"
+                    aria-label="Phone number"
+                    autoFocus
+                  />
                 </div>
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" className="h-12 text-base" aria-label="Your name" />
                 {phoneDigits.length >= 7 && dial && (

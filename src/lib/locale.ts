@@ -451,9 +451,9 @@ export function flagEmoji(iso2: string): string {
   return String.fromCodePoint(...[...cc].map((ch) => 127397 + ch.charCodeAt(0)));
 }
 
-/** The display form used in pickers and phone inputs: "🇬🇭 Ghana +233". */
+/** The display form used wherever a country is named: "🇬🇭 Ghana" — flag + name, no dial code. */
 export function countryLabel(c: Country): string {
-  return `${flagEmoji(c.iso2)} ${c.name} +${c.dial}`;
+  return `${flagEmoji(c.iso2)} ${c.name}`;
 }
 
 /**

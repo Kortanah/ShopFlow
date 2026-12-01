@@ -15,6 +15,12 @@ export function LandingView() {
   const home = user?.role === "admin" ? "/admin" : shop ? "/app" : user ? "/onboarding" : "/auth";
   const homeLabel = user?.role === "admin" ? "Open admin console" : shop ? "Open your dashboard" : user ? "Finish setting up" : "Sign in";
 
+  // Smooth-scroll to a section; preventDefault keeps the hash router from treating "#how" as a route.
+  const jump = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       {/* Header */}
@@ -22,9 +28,9 @@ export function LandingView() {
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 md:px-6">
           <Wordmark size={34} />
           <nav className="ml-6 hidden items-center gap-6 text-sm font-medium text-muted-foreground md:flex" aria-label="Marketing">
-            <a href="#how" className="hover:text-foreground">How it works</a>
-            <a href="#agent" className="hover:text-foreground">The agent</a>
-            <a href="#products" className="hover:text-foreground">Storefront & agent</a>
+            <a href="#how" onClick={jump("how")} className="hover:text-foreground">How it works</a>
+            <a href="#agent" onClick={jump("agent")} className="hover:text-foreground">The agent</a>
+            <a href="#products" onClick={jump("products")} className="hover:text-foreground">Storefront & agent</a>
             <button onClick={() => navigate("/docs")} className="hover:text-foreground">Docs</button>
           </nav>
           <div className="ml-auto flex items-center gap-2">
@@ -92,7 +98,7 @@ export function LandingView() {
         </section>
 
         {/* How it works */}
-        <section id="how" className="border-t bg-card/60">
+        <section id="how" className="scroll-mt-16 border-t bg-card/60">
           <div className="mx-auto max-w-6xl px-4 py-16 md:px-6">
             <p className="text-sm font-bold uppercase tracking-widest text-canopy">How it works</p>
             <h2 className="mt-2 font-heading text-3xl font-bold tracking-tight sm:text-4xl">From stall to smart shop in an afternoon</h2>
@@ -125,7 +131,7 @@ export function LandingView() {
         </section>
 
         {/* Agent behavior */}
-        <section id="agent" className="border-t">
+        <section id="agent" className="scroll-mt-16 border-t">
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 md:px-6 lg:grid-cols-2">
             <div>
               <p className="text-sm font-bold uppercase tracking-widest text-canopy">The agent</p>
@@ -178,7 +184,7 @@ export function LandingView() {
         </section>
 
         {/* Two products, one shop */}
-        <section id="products" className="border-t bg-card/60">
+        <section id="products" className="scroll-mt-16 border-t bg-card/60">
           <div className="mx-auto max-w-6xl px-4 py-16 md:px-6">
             <div className="mx-auto max-w-2xl text-center">
               <p className="text-sm font-bold uppercase tracking-widest text-canopy">Two products, one shop</p>

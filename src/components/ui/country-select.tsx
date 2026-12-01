@@ -9,7 +9,8 @@ import { Check, ChevronsUpDown, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Searchable world-country picker: flag + name + phone dial code.
+ * Searchable world-country picker: flag + country name (no dial codes —
+ * the dial code belongs only on the phone field's compact chip).
  * `value` is an ISO 3166-1 alpha-2 code ("GH"); "" / null = nothing chosen.
  */
 export function CountrySelect({
@@ -62,7 +63,6 @@ export function CountrySelect({
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 <span aria-hidden>{flagEmoji(selected.iso2)}</span>
                 <span className="truncate font-medium">{selected.name}</span>
-                <span className="shrink-0 font-mono text-xs text-muted-foreground">+{selected.dial}</span>
               </span>
             )
           ) : compact ? (
@@ -90,7 +90,6 @@ export function CountrySelect({
                 >
                   <span aria-hidden>{flagEmoji(c.iso2)}</span>
                   <span className="flex-1 truncate">{c.name}</span>
-                  <span className="font-mono text-xs text-muted-foreground">+{c.dial}</span>
                   <Check className={cn("size-4", selected?.iso2 === c.iso2 ? "opacity-100" : "opacity-0")} />
                 </CommandItem>
               ))}
@@ -107,7 +106,6 @@ export function CountrySelect({
                 >
                   <span aria-hidden>{flagEmoji(c.iso2)}</span>
                   <span className="flex-1 truncate">{c.name}</span>
-                  <span className="font-mono text-xs text-muted-foreground">+{c.dial}</span>
                   <Check className={cn("size-4", selected?.iso2 === c.iso2 ? "opacity-100" : "opacity-0")} />
                 </CommandItem>
               ))}
