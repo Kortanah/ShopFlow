@@ -340,15 +340,15 @@ export function EarningsCard() {
           <div className="space-y-3 text-sm">
             <div className="space-y-1.5">
               <Label htmlFor="wd-amount">Amount ({data.currency})</Label>
-              <Input id="wd-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(t.available)} className="h-11" />
+              <Input id="wd-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={String(t.available)} />
               <p className="text-xs text-muted-foreground">Up to {money(t.available, data.currency)} right now.</p>
             </div>
             <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Where should the money go?</p>
             <div className="grid gap-2">
-              <Input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Bank name (e.g. GCB Bank)" className="h-11" aria-label="Bank name" />
-              <Input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="Account number" className="h-11" aria-label="Account number" />
-              <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Account name" className="h-11" aria-label="Account name" />
-              <Input value={mobileMoney} onChange={(e) => setMobileMoney(e.target.value)} placeholder="Or mobile money number (e.g. MoMo)" className="h-11" aria-label="Mobile money number" />
+              <Input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Bank name (e.g. GCB Bank)" aria-label="Bank name" />
+              <Input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="Account number" aria-label="Account number" />
+              <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Account name" aria-label="Account name" />
+              <Input value={mobileMoney} onChange={(e) => setMobileMoney(e.target.value)} placeholder="Or mobile money number (e.g. MoMo)" aria-label="Mobile money number" />
             </div>
             <Button className="w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirm(true)} disabled={busy || !amount || Number(amount) <= 0}>
               Request {amount ? money(Number(amount), data.currency) : "withdrawal"}

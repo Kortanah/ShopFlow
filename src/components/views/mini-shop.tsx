@@ -982,12 +982,12 @@ function CheckoutSheet({
                     onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, "").slice(0, 12))}
                     inputMode="tel"
                     placeholder="555 000 1234"
-                    className="h-12 flex-1 text-base font-semibold"
+                    className="h-12 flex-1 text-base font-semibold md:text-base"
                     aria-label="Phone number"
                     autoFocus
                   />
                 </div>
-                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" className="h-12 text-base" aria-label="Your name" />
+                <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" className="h-12 text-base md:text-base" aria-label="Your name" />
                 {phoneDigits.length >= 7 && dial && (
                   <p className="text-[11px] font-semibold text-muted-foreground">
                     Your number: <span className="font-mono">{fullPhone}</span> — we check it before you continue.
@@ -1032,7 +1032,7 @@ function CheckoutSheet({
               )}
               <div className="grid gap-2">
                 <Label className="text-xs">{profile ? "Or enter a different address" : "Delivery address"}</Label>
-                <Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, area, landmark…" aria-label="Delivery address" autoFocus={!profile} />
+                <Textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, area, landmark…" aria-label="Delivery address" className="min-h-12 text-base md:text-base" autoFocus={!profile} />
                 <p className="text-[11px] text-muted-foreground">Delivering to <span className="font-mono">{fullPhone}</span> — {shop.name} will call if they can't find you.</p>
               </div>
               <Button className="h-12 w-full text-base font-bold text-white" style={{ background: accent }} disabled={busy || address.trim().length < 8} onClick={() => setStep("pay")}>
