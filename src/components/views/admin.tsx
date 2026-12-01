@@ -642,12 +642,15 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
     }
   }
 
-  /** REAL connectivity test through the saved configuration. */
+  /** REAL connectivity test through the configuration on screen (falls back to the stored key). */
   async function runTest() {
     setTesting(true);
     setTestResult(null);
     try {
-      const r = await api.post<{ ok: boolean; reply?: string; error?: string; provider: string; model: string; ms: number }>("/api/admin/ai-test", {});
+      const r = await api.post<{ ok: boolean; reply?: string; error?: string; provider: string; model: string; ms: number }>(
+        "/api/admin/ai-test",
+        isBuiltIn ? { provider: "built-in", model } : { provider, wire, baseUrl, model, apiKey: apiKey || undefined }
+      );
       if (r.ok) setTestResult({ ok: true, message: `${r.provider} · ${r.model} · ${r.ms}ms — “${(r.reply ?? "").slice(0, 140)}”` });
       else setTestResult({ ok: false, message: r.error ?? "The provider did not answer." });
     } catch (e) {
@@ -818,6 +821,7 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
           {testing ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
           Send test prompt
         </Button>
+        <p className="text-[11px] text-muted-foreground">Tests the configuration on screen — save it to make it live for every shop.</p>
       </div>
       <ConfirmDialog
         open={confirmSave}
