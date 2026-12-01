@@ -17,6 +17,8 @@ import {
   Bot,
   PlugZap,
   Settings,
+  CreditCard,
+  Wallet,
   Moon,
   Sun,
   LogOut,
@@ -32,10 +34,12 @@ import { AgentBrainView } from "@/components/views/agent-brain";
 import { InventoryView } from "@/components/views/inventory";
 import { ShopBuilderView } from "@/components/views/shop-builder";
 import { IntegrationsView } from "@/components/views/integrations";
+import { PaymentsView } from "@/components/views/payments";
+import { WalletView } from "@/components/views/wallet";
 import { SettingsView } from "@/components/views/settings";
 
 export type DashboardData = {
-  stats: { needsYou: number; agentEnabled: boolean; ordersToday: number; chatsToday: number; revenueToday: number; messagesToday: number };
+  stats: { needsYou: number; newOrders: number; agentEnabled: boolean; ordersToday: number; chatsToday: number; revenueToday: number; messagesToday: number };
   shop: { name: string; slug: string; published: boolean; whatsappStatus: string; telegramStatus?: string };
   recentChats?: { id: string; customerName: string; channel: string; status: string; lastMessageAt: string; lastMessage: string }[];
   recentOrders?: { id: string; customerName: string; total: number; status: string; createdAt: string }[];
@@ -44,10 +48,12 @@ export type DashboardData = {
 const NAV = [
   { key: "", label: "Dashboard", icon: LayoutDashboard },
   { key: "inbox", label: "Inbox", icon: Inbox, badge: "needsYou" as const },
-  { key: "orders", label: "Orders", icon: ClipboardList },
+  { key: "orders", label: "Orders", icon: ClipboardList, badge: "newOrders" as const },
   { key: "agent", label: "Agent brain", icon: Bot },
   { key: "shop", label: "Shop builder", icon: Store },
   { key: "inventory", label: "Inventory", icon: Boxes },
+  { key: "payments", label: "Payments", icon: CreditCard },
+  { key: "wallet", label: "Wallet", icon: Wallet },
   { key: "integrations", label: "Integrations", icon: PlugZap },
   { key: "settings", label: "Settings", icon: Settings },
 ];
@@ -93,10 +99,11 @@ export function AppShell({ route }: { route: string }) {
   }
 
   const needsYou = dash?.stats.needsYou ?? 0;
+  const newOrders = dash?.stats.newOrders ?? 0;
   const activeItem = NAV.find((n) => n.key === sub) ?? NAV[0];
 
   const navItem = (item: (typeof NAV)[number], onClick?: () => void) => {
-    const badgeCount = item.badge === "needsYou" ? needsYou : 0;
+    const badgeCount = item.badge === "needsYou" ? needsYou : item.badge === "newOrders" ? newOrders : 0;
     const active = item.key === sub;
     return (
       <button
@@ -126,10 +133,10 @@ export function AppShell({ route }: { route: string }) {
           <Wordmark size={34} />
         </button>
         <nav className="flex flex-1 flex-col gap-1" aria-label="Main">
-          {NAV.slice(0, 6).map((n) => navItem(n))}
+          {NAV.slice(0, 5).map((n) => navItem(n))}
         </nav>
         <div className="mt-4 flex flex-col gap-1 border-t pt-4">
-          {NAV.slice(6).map((n) => navItem(n))}
+          {NAV.slice(5).map((n) => navItem(n))}
           <button
             onClick={() => navigate("/docs")}
             className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
@@ -212,6 +219,10 @@ function PageView({ sub, dash, refreshDash }: { sub: string; dash: DashboardData
       return <InventoryView />;
     case "shop":
       return <ShopBuilderView />;
+    case "payments":
+      return <PaymentsView />;
+    case "wallet":
+      return <WalletView />;
     case "integrations":
       return <IntegrationsView />;
     case "settings":

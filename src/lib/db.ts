@@ -23,8 +23,6 @@ export const SOFT_DELETE_MODELS = new Set([
   "Conversation",
   "Order",
   "GatewayConfig",
-  "Sheet",
-  "SheetRow",
 ]);
 
 /** Map a model name to its delegate on any client (typed loosely on purpose). */

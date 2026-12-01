@@ -20,7 +20,6 @@ export async function GET() {
       products: { where: { deletedAt: null }, orderBy: { sortOrder: "asc" } },
       agentProfile: true,
       flows: true,
-      sheets: { include: { rows: true } },
       members: { include: { user: { select: { name: true, email: true } } } },
     },
   });

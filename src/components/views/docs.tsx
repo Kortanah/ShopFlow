@@ -10,7 +10,7 @@ import { useSession } from "@/components/session";
 import { navigate } from "@/lib/router";
 import {
   ArrowRight, AppWindow, BookOpen, Bot, CheckCircle2, ClipboardList, Cookie, Globe, Handshake, Inbox,
-  MessageCircle, PlugZap, Send, ShieldCheck, Smartphone, Store, Table2, TriangleAlert, Workflow,
+  MessageCircle, PlugZap, Send, ShieldCheck, Smartphone, Store, TriangleAlert, Workflow,
 } from "lucide-react";
 
 type Section = { id: string; label: string; icon: React.ReactNode };
@@ -26,7 +26,7 @@ const SECTIONS: Section[] = [
   { id: "inventory", label: "Inventory & orders", icon: <Workflow className="size-4" /> },
   { id: "inbox", label: "Inbox & take-over", icon: <Inbox className="size-4" /> },
   { id: "orders", label: "Orders & in-app checkout", icon: <ClipboardList className="size-4" /> },
-  { id: "integrations", label: "Google Sheets & more", icon: <Table2 className="size-4" /> },
+  { id: "integrations", label: "Channels & integrations", icon: <PlugZap className="size-4" /> },
   { id: "roles", label: "Roles & administration", icon: <ShieldCheck className="size-4" /> },
   { id: "data", label: "Data, rules & security", icon: <ShieldCheck className="size-4" /> },
   { id: "cookies", label: "Cookies & cache", icon: <Cookie className="size-4" /> },
@@ -125,7 +125,7 @@ export function DocsView() {
             <P>
               The flow of a typical sale: a customer messages your number, or opens your mini shop and taps the price
               button — then chooses <em>WhatsApp</em> or <em>order in the app</em>. Messages hit ShopFlow's webhook and are
-              stored durably; the agent answers using your business info, catalog, FAQ and connected Google Sheets, and
+              stored durably; the agent answers using your business info, catalog, FAQ and live catalog stock, and
               it can create orders and check stock on its own. The moment a conversation needs a human — a complaint, a
               refund, a question it can't answer — the agent flags it <strong>"Needs you"</strong> and stays silent until
               you hand it back.
@@ -290,7 +290,7 @@ export function DocsView() {
             />
             <P>
               Tools: the agent can <code>check_stock</code>, <code>create_order</code>,{" "}
-              <code>append_sheet_row</code> and <code>hand_off_to_owner</code>. Every reply carries a{" "}
+              <code>hand_off_to_owner</code>. Every reply carries a{" "}
               <strong>"why?" trace</strong> in the inbox — which knowledge it read, which tools it called and which model ran — so
               you can always see why it said what it said.
             </P>
@@ -357,15 +357,11 @@ export function DocsView() {
               (and reversible back to New). Creating or confirming an order in chat decrements catalog stock automatically.</P>
           </Section>
 
-          <Section id="integrations" title="11 · Google Sheets & integrations" icon={<Table2 className="size-5" />}>
+          <Section id="integrations" title="11 · Channels & integrations" icon={<PlugZap className="size-5" />}>
             <P>
-              The Integrations page is mission control for everything external: WhatsApp status + webhook URL, Telegram bot
-              status, Google Sheets and the outbound delivery log.
-            </P>
-            <P>
-              Google Sheets acts as live memory for the agent: flow nodes read rows into context (stock lists, price lists) and
-              append rows when tools fire (order logs). The connector runs server-side only — the shop's tokens never touch the
-              browser.
+              The Integrations page is mission control for everything external: WhatsApp status + webhook URL, the Telegram
+              bot and the outbound delivery log. Your products and stock live in the app itself (Inventory) — the agent reads
+              them straight from your catalog.
             </P>
             <Callout tone="marigold" icon={<TriangleAlert className="size-4" />}>
               Webhook endpoints are signature-verified (WhatsApp: X-Hub-Signature-256 with your app secret; Telegram: per-shop
@@ -425,7 +421,6 @@ export function DocsView() {
               items={[
                 "Provide the WhatsApp Business number and complete Meta's business verification (production only). Budget time for approval and template review.",
                 "Create the Telegram bot via @BotFather if you want that channel, paste the token, and register the webhook URL once your ShopFlow deployment is on a public domain.",
-                "Approve the Google Sheets connection when prompted (production).",
                 "Keep business facts, FAQ, prices and stock current — the agent answers from exactly what you gave it.",
                 "Pick a subdomain name that's still free, and a shop logo you own the rights to.",
                 "Respond to 'Needs you' chats — the agent promises the customer a human will step in.",

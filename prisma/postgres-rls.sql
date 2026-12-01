@@ -35,8 +35,6 @@ ALTER TABLE "Message"         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Order"           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "ChannelEvent"    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "OutboundMessage" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "Sheet"           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "SheetRow"        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "SystemSetting"   ENABLE ROW LEVEL SECURITY;
 
 -- ── 2. Ownership helper: is the current user a member of this shop? ─────────
@@ -95,7 +93,7 @@ CREATE POLICY shops_member_write ON "Shop"
 CREATE POLICY shops_admin_delete ON "Shop"
   FOR DELETE USING (app_is_admin());
 
--- ── 7. Shop-scoped children (catalog, agent, flows, inbox, orders, sheets) ──
+-- ── 7. Shop-scoped children (catalog, agent, flows, inbox, orders) ──
 -- Public read only when the parent shop is published (mini shop pages);
 -- full read/write for the owning shop; admins inherit.
 
@@ -147,20 +145,6 @@ CREATE POLICY events_scoped ON "ChannelEvent"
 CREATE POLICY outbound_scoped ON "OutboundMessage"
   FOR ALL USING (app_is_shop_member("shopId") OR app_is_admin())
   WITH CHECK (app_is_shop_member("shopId") OR app_is_admin());
-
-CREATE POLICY sheets_scoped ON "Sheet"
-  FOR ALL USING (app_is_shop_member("shopId") OR app_is_admin())
-  WITH CHECK (app_is_shop_member("shopId") OR app_is_admin());
-
-CREATE POLICY sheet_rows_scoped ON "SheetRow"
-  FOR ALL USING (
-    app_is_admin()
-    OR EXISTS (SELECT 1 FROM "Sheet" sh WHERE sh.id = "sheetId" AND app_is_shop_member(sh."shopId"))
-  )
-  WITH CHECK (
-    app_is_admin()
-    OR EXISTS (SELECT 1 FROM "Sheet" sh WHERE sh.id = "sheetId" AND app_is_shop_member(sh."shopId"))
-  );
 
 -- ── 8. Platform settings: admins only ───────────────────────────────────────
 CREATE POLICY settings_admin_only ON "SystemSetting"

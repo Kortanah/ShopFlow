@@ -20,11 +20,12 @@ import { Boxes, Loader2, Minus, Plus, Search, SquarePen, Trash2, TriangleAlert, 
 
 type InvProduct = EditorProduct;
 
-type Thresholds = { lowStockThreshold: number; maxImagesPerProduct: number; maxImageKb: number; siteOrdersEnabled: boolean };
+type Thresholds = { lowStockThreshold: number; maxImagesPerProduct: number; maxImageKb: number; siteOrdersEnabled: boolean; soldByProduct?: Record<string, number> };
 
 export function InventoryView() {
   const [products, setProducts] = useState<InvProduct[] | null>(null);
   const [thresholds, setThresholds] = useState<Thresholds>({ lowStockThreshold: 5, maxImagesPerProduct: 5, maxImageKb: 600, siteOrdersEnabled: true });
+  const [sold, setSold] = useState<Record<string, number>>({});
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
@@ -44,6 +45,7 @@ export function InventoryView() {
     }
     try {
       const cfg = await api.get<Thresholds>("/api/shop/inventory-config");
+      setSold(cfg.soldByProduct ?? {});
       setThresholds(cfg);
     } catch {
       /* defaults are fine */
@@ -167,6 +169,7 @@ export function InventoryView() {
           <div className="hidden items-center gap-3 border-b bg-secondary/60 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground sm:flex">
             <div className="size-11 shrink-0" aria-hidden="true" />
             <p className="min-w-0 flex-1">Product</p>
+            <p className="w-16 shrink-0 text-right">Sold</p>
             <p className="w-24 shrink-0 text-right">Price</p>
             <p className="w-44 shrink-0 text-center">In stock</p>
             <p className="w-24 shrink-0">Status</p>
@@ -188,6 +191,7 @@ export function InventoryView() {
                     </div>
                     <p className="text-xs text-muted-foreground">{p.category ?? "—"}</p>
                   </div>
+                  <p className="w-16 shrink-0 text-right font-mono text-sm text-muted-foreground">{sold[p.id] ?? 0}</p>
                   <p className="w-24 shrink-0 text-right font-heading text-sm font-bold">{money(p.price, currency)}</p>
                   <div className="flex w-44 shrink-0 items-center justify-center gap-2">
                     <Button variant="outline" size="icon" className="size-8 bg-card" aria-label={`Remove one ${p.name}`} onClick={() => nudge(p, -1)} disabled={busy === p.id}>

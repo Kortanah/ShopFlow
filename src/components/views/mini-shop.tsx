@@ -50,7 +50,7 @@ type CheckoutInfo = {
   currency: string;
   country: string | null;
   siteOrdersEnabled: boolean;
-  payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null; paystackAvailable: boolean };
+  payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null; paystackAvailable: boolean; payOnDelivery: boolean; payOnline: boolean };
 };
 
 export function MiniShopView({ slug: slugParam }: { slug: string }) {
@@ -289,18 +289,18 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
       <header className="relative">
         <div className="relative h-36 overflow-hidden sm:h-44" style={{ background: accent }}>
           {shop.bannerUrl ? (
-            <img src={shop.bannerUrl} alt={`${shop.name} banner`} className="size-full object-cover" />
-          ) : (
             <>
-              <div
-                className="absolute inset-0 opacity-25"
-                style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.9) 1.4px, transparent 1.4px)", backgroundSize: "20px 20px" }}
-              />
-              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/25 to-transparent" />
+              <img src={shop.bannerUrl} alt={`${shop.name} banner`} className="size-full object-cover" />
+              {/* scrim so the white pill stays readable on light photos */}
+              <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/35 to-transparent" />
             </>
+          ) : (
+            // Default banner: plain accent color with a dot pattern — no photo, no gradient washes
+            <div
+              className="absolute inset-0 opacity-25"
+              style={{ backgroundImage: "radial-gradient(rgba(255,255,255,.9) 1.4px, transparent 1.4px)", backgroundSize: "20px 20px" }}
+            />
           )}
-          {/* scrim so the white pill stays readable on light banners */}
-          <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/35 to-transparent" />
           <div className="absolute left-3 top-3 flex items-center gap-2">
             {fromLanding && (
               <button
@@ -323,24 +323,28 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
           </button>
         </div>
 
-        {/* Name line: logo avatar + name sit BELOW the banner — no overlap */}
+        {/* Name line: name + tagline on the left, logo on the right — the logo's top half overlays the banner */}
         <div className="mx-auto max-w-3xl px-4">
-          <div className="mt-4 flex items-center gap-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 py-3">
+              <h1 className="font-heading text-2xl font-extrabold leading-tight sm:text-3xl">{shop.name}</h1>
+              {shop.tagline && <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{shop.tagline}</p>}
+            </div>
             {shop.logoUrl ? (
               <img
                 src={shop.logoUrl}
                 alt={`${shop.name} logo`}
-                className="size-16 shrink-0 rounded-3xl border-2 border-border bg-card object-cover shadow-chunky sm:size-20 sm:border-4 sm:border-background"
+                className="-mt-9 size-20 shrink-0 rounded-3xl border-4 border-background bg-card object-cover shadow-chunky sm:-mt-11 sm:size-24"
               />
             ) : (
-              <span className="grid size-16 shrink-0 place-items-center rounded-3xl border-2 border-border text-3xl shadow-chunky sm:size-20 sm:border-4 sm:border-background" style={{ background: accent }}>
+              <span
+                className="-mt-9 grid size-20 shrink-0 place-items-center rounded-3xl border-4 border-background text-4xl shadow-chunky sm:-mt-11 sm:size-24"
+                style={{ background: accent }}
+                aria-hidden
+              >
                 🛍️
               </span>
             )}
-            <div className="min-w-0">
-              <h1 className="font-heading text-2xl font-extrabold leading-tight sm:text-3xl">{shop.name}</h1>
-              {shop.tagline && <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{shop.tagline}</p>}
-            </div>
           </div>
           <div className="mb-4 mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
             {shop.hours && (
@@ -746,6 +750,10 @@ function CheckoutSheet({
   const [verifyMessage, setVerifyMessage] = useState("");
   const payLabel = checkout?.payment.paystackAvailable ? "Paystack" : null;
   const canPayNow = checkout?.payment.paystackAvailable === true;
+  // The shop decides which ways to pay exist (Payments page); the checkout follows.
+  const allowDelivery = checkout?.payment.payOnDelivery !== false;
+  const allowOnline = checkout?.payment.payOnline !== false;
+  const canPayNowOnline = canPayNow && allowOnline;
   const custKey = `sf-cust-${shop.slug}`;
   const ccKey = `sf-phone-cc-${shop.slug}`;
   const dial = countryByIso(countryIso)?.dial ?? "";
@@ -921,6 +929,7 @@ function CheckoutSheet({
               <SheetTitle className="font-heading">How would you like to pay?</SheetTitle>
             </SheetHeader>
             <div className="grid gap-2.5">
+              {allowDelivery && (
               <button
                 onClick={() => {
                   setDeliveryMode("delivery");
@@ -937,7 +946,8 @@ function CheckoutSheet({
                 </span>
                 <span className="text-sm font-semibold text-muted-foreground">{money(cartTotal, shop.currency)}</span>
               </button>
-              {canPayNow && (
+              )}
+              {canPayNowOnline && (
                 <button
                   onClick={() => {
                     setDeliveryMode("paynow");
@@ -955,9 +965,9 @@ function CheckoutSheet({
                   <span className="text-sm font-semibold text-muted-foreground">{money(cartTotal, shop.currency)}</span>
                 </button>
               )}
-              {!canPayNow && (
+              {!(canPayNowOnline) && (
                 <p className="rounded-xl bg-secondary px-3 py-2.5 text-xs text-secondary-foreground">
-                  Online payment isn't set up for this shop yet — payment on delivery is available.
+                  Online payment isn't available for this shop right now — pay when your order is delivered.
                 </p>
               )}
               {(shop.whatsappNumber || shop.telegramBotUsername) && (

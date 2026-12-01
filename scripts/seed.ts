@@ -1,6 +1,6 @@
 /**
  * ShopFlow demo seed — creates a demo owner with a fully populated shop:
- * products, agent profile, flow graph, stock sheet, conversations, orders.
+ * products, agent profile, flow graph, conversations, orders.
  * Idempotent: wipes demo data first.
  */
 import { PrismaClient } from "@prisma/client";
@@ -19,8 +19,6 @@ const FLOW_NODES = [
   { id: "reply", type: "reply", position: { x: 620, y: 220 }, data: { label: "Reply on WhatsApp" } },
   { id: "biz-info", type: "knowledge", position: { x: 240, y: 20 }, data: { label: "Business Info", source: "agent_profile" } },
   { id: "catalog", type: "knowledge", position: { x: 560, y: 20 }, data: { label: "Product Catalog", source: "products" } },
-  { id: "sheet-read", type: "sheet_read", position: { x: 880, y: 20 }, data: { label: "Google Sheet: read", sheetName: "Stock levels", mode: "context" } },
-  { id: "sheet-add", type: "sheet_append", position: { x: 940, y: 420 }, data: { label: "Google Sheet: add row", sheetName: "Stock levels" } },
   { id: "handoff", type: "handoff", position: { x: 620, y: 420 }, data: { label: "Hand off to owner" } },
   { id: "order", type: "order", position: { x: 940, y: 300 }, data: { label: "Create order" } },
 ];
@@ -30,10 +28,8 @@ const FLOW_EDGES = [
   { id: "e2", source: "agent", target: "reply" },
   { id: "e3", source: "biz-info", target: "agent" },
   { id: "e4", source: "catalog", target: "agent" },
-  { id: "e5", source: "sheet-read", target: "agent" },
   { id: "e6", source: "agent", target: "handoff", label: "if stuck" },
   { id: "e7", source: "agent", target: "order", label: "on purchase" },
-  { id: "e8", source: "order", target: "sheet-add", label: "append row" },
 ];
 
 async function main() {
@@ -113,21 +109,6 @@ async function main() {
           edges: JSON.stringify(FLOW_EDGES),
         },
       },
-      sheets: {
-        create: {
-          name: "Stock levels",
-          columns: JSON.stringify(["SKU", "Product", "Stock", "Price"]),
-          rows: {
-            create: [
-              { rowIndex: 0, cells: JSON.stringify(["MM-BRD-01", "Country Sourdough Loaf", "24", "6.50"]) },
-              { rowIndex: 1, cells: JSON.stringify(["MM-SNK-LX", "Trail Runner LX Sneakers", "8", "89.00"]) },
-              { rowIndex: 2, cells: JSON.stringify(["MM-SKN-CB", "Calendula Face Balm", "15", "14.00"]) },
-              { rowIndex: 3, cells: JSON.stringify(["MM-HNY-05", "Wildflower Honey 500g", "30", "11.00"]) },
-              { rowIndex: 4, cells: JSON.stringify(["MM-TOT-01", "Market Tote (canvas)", "40", "9.00"]) },
-            ],
-          },
-        },
-      },
     },
   });
 
@@ -146,7 +127,7 @@ async function main() {
       messages: {
         create: [
           { role: "customer", content: "Hi! Do you still have sourdough today?", createdAt: ago(25) },
-          { role: "agent", content: "Hi Devon! 🌼 Yes — we baked 24 loaves this morning and 6 are left. Want me to hold one for you?", createdAt: ago(24), meta: JSON.stringify({ trace: { knowledge: ["catalog", "sheet_read"], tools: [], model: "glm-4.6" } }) },
+          { role: "agent", content: "Hi Devon! 🌼 Yes — we baked 24 loaves this morning and 6 are left. Want me to hold one for you?", createdAt: ago(24), meta: JSON.stringify({ trace: { knowledge: ["catalog"], tools: [], model: "glm-4.6" } }) },
           { role: "customer", content: "Yes please, and one honey jar. Can I pick up after 5?", createdAt: ago(20) },
           { role: "agent", content: "Done! 🍞 1× Country Sourdough Loaf ($6.50) and 1× Wildflower Honey 500g ($11.00) — total $17.50, held under Devon for pickup after 5. We're open until 19:00. Anything else?", createdAt: ago(19), meta: JSON.stringify({ trace: { knowledge: ["catalog"], tools: [{ name: "create_order", args: { items: ["Sourdough", "Honey"] }, result: "order created" }], model: "glm-4.6" } }) },
           { role: "customer", content: "Perfect, thanks!", createdAt: ago(12) },

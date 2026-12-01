@@ -85,6 +85,8 @@ model Shop {
   country               String? // business country, ISO 3166-1 alpha-2 (drives phone dial code + currency suggestion)
   accent                String    @default("marigold") // theme accent key
   usePlatformPayments   Boolean   @default(false) // opt-in: let the platform's payment gateway collect on the shop's behalf (fee applies)
+  allowPayOnDelivery    Boolean   @default(true) // offer "payment on delivery" at checkout + to the AI agent
+  allowPayOnline        Boolean   @default(true) // offer online card payment at checkout + to the AI agent (needs a gateway: platform or own keys)
   published             Boolean   @default(false)
   onboardingStep        Int       @default(0)
   onboardingDone        Boolean   @default(false)
@@ -97,7 +99,6 @@ model Shop {
   flows         Flow[]
   conversations Conversation[]
   orders        Order[]
-  sheets        Sheet[]
   events        ChannelEvent[]
   outbound      OutboundMessage[]
   deletedAt     DateTime?
@@ -216,6 +217,7 @@ model Order {
   paystackRef     String? // Paystack transaction reference (pay-now orders)
   paidAt          DateTime? // when the payment was confirmed (Paystack)
   note            String?
+  stockRestored   Boolean       @default(false) // cancelled orders put their quantities back into inventory (once)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime?
@@ -333,23 +335,3 @@ model OutboundMessage {
   deletedAt         DateTime?
 }
 
-// ── Google Sheets (simulated connector, server-only access) ─────────────────
-
-model Sheet {
-  id        String     @id @default(cuid())
-  shopId    String
-  shop      Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  name      String
-  columns   String // JSON: ["SKU", "Product", "Stock", "Price"]
-  rows      SheetRow[]
-  deletedAt DateTime?
-}
-
-model SheetRow {
-  id        String    @id @default(cuid())
-  sheetId   String
-  sheet     Sheet     @relation(fields: [sheetId], references: [id], onDelete: Cascade)
-  rowIndex  Int
-  cells     String // JSON array of cell values
-  deletedAt DateTime?
-}

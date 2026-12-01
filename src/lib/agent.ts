@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/locale";
 import { decryptSecret } from "@/lib/crypto";
+import { resolvePaystackKeys } from "@/lib/pay";
 import { callCustomLLM, presetById, type HistoryMessage, type Wire } from "@/lib/ai-providers";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -8,15 +9,13 @@ import { callCustomLLM, presetById, type HistoryMessage, type Wire } from "@/lib
 /**
  * What the agent can do for a shop. The flow canvas is retired — all
  * instructions now come from the agent brain, so capabilities derive from the
- * shop's data (products, sheets, profile) rather than a node graph.
+ * shop's data (products, profile) rather than a node graph.
  */
 export type AgentCaps = {
   businessInfo: boolean;
   catalog: boolean;
-  sheetRead: { id: string; data: Record<string, unknown> }[];
   canOrder: boolean;
   canHandoff: boolean;
-  canSheetAppend: boolean;
   hasAgent: boolean;
 };
 
@@ -117,7 +116,7 @@ async function resolveModel(profileModel: string | null | undefined, settings: A
 async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
   const shop = await db.shop.findUnique({
     where: { id: shopId },
-    include: { agentProfile: true, products: { where: { active: true, deletedAt: null }, orderBy: { sortOrder: "asc" } }, sheets: { include: { rows: true } } },
+    include: { agentProfile: true, products: { where: { active: true, deletedAt: null }, orderBy: { sortOrder: "asc" } } },
   });
   if (!shop || !shop.agentProfile) return null;
 
@@ -126,10 +125,8 @@ async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
   const caps: AgentCaps = {
     businessInfo: true,
     catalog: true,
-    sheetRead: shop.sheets.map((s) => ({ id: s.id, data: {} })),
     canOrder: shop.products.length > 0,
     canHandoff: true,
-    canSheetAppend: shop.sheets.length > 0,
     hasAgent: true,
   };
 
@@ -155,21 +152,24 @@ async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
     );
   }
 
-  if (caps.sheetRead.length && shop.sheets.length) {
-    const target = shop.sheets.find((s) => s.name === (caps.sheetRead[0].data?.sheetName ?? s.name)) ?? shop.sheets[0];
-    const cols = parseJson<string[]>(target.columns, []);
-    const rows = target.rows
-      .slice(0, 25)
-      .map((r) => parseJson<string[]>(r.cells, []).join(" | "));
-    parts.push(`Live sheet "${target.name}" (columns: ${cols.join(", ")}):\n${rows.join("\n")}`);
+  // What the shop actually accepts — the AI may only offer these ways to pay.
+  const payOptions: string[] = [];
+  if (shop.allowPayOnline) {
+    const paystack = await resolvePaystackKeys(shop.id, shop.usePlatformPayments);
+    if (paystack) payOptions.push("online card payment — point the customer to the mini-shop checkout to pay in the app");
   }
+  if (shop.allowPayOnDelivery) payOptions.push("payment on delivery (cash on arrival)");
+  parts.push(
+    payOptions.length
+      ? `Ways the customer can pay (offer ONLY these): ${payOptions.join("; ")}.`
+      : "Payment methods are not set up yet — if the customer asks, say the owner will confirm payment options."
+  );
 
   if (caps.canOrder) parts.push("You CAN take orders. When the customer clearly wants to buy, call the create_order tool with exact product names and quantities.");
 
   const tools: string[] = [];
   if (caps.canOrder) tools.push('create_order({"items":[{"name":"<catalog name>","qty":1}],"note":"optional"})');
   tools.push('check_stock({"query":"sourdough"})');
-  if (caps.canSheetAppend) tools.push('append_sheet_row({"sheet_name":"<sheet name>","values":["a","b"]})');
   if (caps.canHandoff) tools.push('hand_off_to_owner({"reason":"<short reason>"})');
 
   parts.push(
@@ -211,20 +211,8 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
       const query = String(args?.query ?? "").toLowerCase();
       const products = await db.product.findMany({ where: { shopId: ctx.shopId, active: true } });
       const hits = products.filter((p) => p.name.toLowerCase().includes(query));
-      const sheets = await db.sheet.findMany({ where: { shopId: ctx.shopId }, include: { rows: true } });
-      const sheetLines: string[] = [];
-      for (const s of sheets) {
-        const cols = parseJson<string[]>(s.columns, []);
-        for (const r of s.rows) {
-          const cells = parseJson<string[]>(r.cells, []);
-          if (cells.some((c) => c.toLowerCase().includes(query))) sheetLines.push(`${s.name}: ${cells.join(" | ")}`);
-        }
-      }
-      if (!hits.length && !sheetLines.length) return `No stock information matches "${args?.query ?? ""}".`;
-      return [
-        ...hits.map((p) => `${p.name}: ${p.stock} in stock`),
-        ...sheetLines,
-      ].join("\n");
+      if (!hits.length) return `No stock information matches "${args?.query ?? ""}".`;
+      return hits.map((p) => `${p.name}: ${p.stock} in stock`).join("\n");
     }
     case "create_order": {
       if (!ctx.caps.canOrder) return "Tool unavailable: this shop has no products to order from.";
@@ -266,19 +254,6 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
       return `Order created: #${order.id.slice(-6).toUpperCase()} — ${resolved
         .map((i) => `${i.qty}× ${i.name}`)
         .join(", ")} — total ${formatMoney(order.total, ctx.currency)}. Status: new.`;
-    }
-    case "append_sheet_row": {
-      if (!ctx.caps.canSheetAppend) return "Tool unavailable: this shop has no linked sheets.";
-      const sheets = await db.sheet.findMany({ where: { shopId: ctx.shopId } });
-      const wanted = String(args?.sheet_name ?? "").toLowerCase();
-      const sheet = sheets.find((s) => s.name.toLowerCase().includes(wanted)) ?? sheets[0];
-      if (!sheet) return "No sheet connected.";
-      const values = Array.isArray(args?.values) ? args.values.map((v: unknown) => String(v)) : [];
-      const last = await db.sheetRow.findFirst({ where: { sheetId: sheet.id }, orderBy: { rowIndex: "desc" } });
-      await db.sheetRow.create({
-        data: { sheetId: sheet.id, rowIndex: (last?.rowIndex ?? -1) + 1, cells: JSON.stringify(values) },
-      });
-      return `Appended row to sheet "${sheet.name}".`;
     }
     case "hand_off_to_owner": {
       await db.conversation.update({
@@ -377,7 +352,6 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
   const knowledge: string[] = [];
   if (caps.businessInfo) knowledge.push("business_info");
   if (caps.catalog) knowledge.push("catalog");
-  if (caps.sheetRead.length) knowledge.push("sheet_read");
   let handoff = false;
   let rounds = 0;
   let reply = "";

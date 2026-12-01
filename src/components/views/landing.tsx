@@ -137,13 +137,13 @@ export function LandingView() {
               <p className="text-sm font-bold uppercase tracking-widest text-canopy">The agent</p>
               <h2 className="mt-2 font-heading text-3xl font-bold tracking-tight sm:text-4xl">A shopkeeper who knows when to call the boss</h2>
               <p className="mt-4 leading-relaxed text-muted-foreground">
-                Every message is answered using your own business info, catalog, FAQ — even live stock from a Google
-                Sheet. And the agent is honest about its limits: when it can't help, it doesn't guess.
+                Every message is answered using your own business info, catalog, FAQ — even live stock counts. And
+                the agent is honest about its limits: when it can't help, it doesn't guess.
               </p>
               <ul className="mt-6 space-y-3">
                 {[
                   { icon: <MessageCircle className="size-4" />, text: "Answers questions and shows products from your catalog" },
-                  { icon: <Zap className="size-4" />, text: "Takes orders, checks stock, writes order rows to Sheets" },
+                  { icon: <Zap className="size-4" />, text: "Takes orders, checks live stock and confirms instantly" },
                   { icon: <MousePointerClick className="size-4" />, text: "Marks a chat “Needs you” and stays silent until you're back" },
                   { icon: <Sparkles className="size-4" />, text: "You train it in plain words — facts, FAQ and hand-off rules" },
                 ].map((li) => (
@@ -304,7 +304,7 @@ function HeroVisual() {
         Needs you · Priya asked for a human
       </div>
       <div className="absolute -bottom-3 left-10 rotate-[2deg] rounded-2xl border-2 bg-card px-3.5 py-2 text-xs font-semibold shadow-chunky">
-        Stock checked in Google Sheets ✓
+        Live stock checked ✓
       </div>
     </div>
   );

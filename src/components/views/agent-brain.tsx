@@ -83,7 +83,7 @@ export function AgentBrainView() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-6xl overflow-x-hidden">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <BotMascot size={64} mood={profile.enabled ? "happy" : "sleepy"} />
@@ -98,9 +98,9 @@ export function AgentBrainView() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         {/* Left: config */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {/* Tone */}
           <Card className="rounded-2xl border-2 shadow-chunky">
             <CardHeader className="pb-3">
@@ -297,7 +297,7 @@ function TestChat({ enabled }: { enabled: boolean }) {
   }
 
   return (
-    <div className="lg:sticky lg:top-24 h-fit">
+    <div className="min-w-0 xl:sticky xl:top-24 h-fit">
       <Card className="flex max-h-[calc(100vh-8rem)] flex-col overflow-hidden rounded-3xl border-2 shadow-lift">
         <CardHeader className="flex flex-row items-center justify-between border-b bg-secondary/50 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -322,12 +322,12 @@ function TestChat({ enabled }: { enabled: boolean }) {
           {msgs.map((m, i) =>
             m.role === "customer" ? (
               <div key={i} className="flex justify-start">
-                <div className="max-w-[85%] rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm shadow-chunky">{m.content}</div>
+                <div className="max-w-[85%] rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm break-words shadow-chunky">{m.content}</div>
               </div>
             ) : (
               <div key={i} className="flex justify-end">
                 <div className="max-w-[85%] space-y-1">
-                  <div className={`rounded-2xl rounded-br-md px-4 py-2.5 text-sm shadow-chunky ${m.handoff ? "bg-marigold text-marigold-foreground" : "bg-canopy text-canopy-foreground"}`}>
+                  <div className={`rounded-2xl rounded-br-md px-4 py-2.5 text-sm break-words shadow-chunky ${m.handoff ? "bg-marigold text-marigold-foreground" : "bg-canopy text-canopy-foreground"}`}>
                     {m.content}
                   </div>
                   {(m.trace?.tools?.length || m.trace?.knowledge?.length || m.handoff) && (

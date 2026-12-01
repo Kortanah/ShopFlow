@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const ctx = await requireShopContext();
   if (!ctx) return jsonError("Sign in first.", 401);
-  const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, include: { sheets: { include: { _count: { select: { rows: true } } } } } });
+  const shop = await db.shop.findUnique({ where: { id: ctx.shop.id } });
   if (!shop) return jsonError("Shop not found.", 404);
 
   // the owner-facing verify token for Meta's webhook handshake (generated once,
@@ -81,13 +81,6 @@ export async function GET(req: Request) {
           ? `Bot connected and verified with Telegram (@${shop.telegramBotUsername}). Real customer chats are answered in place; the test below runs the same agent pipeline.`
           : "Create a bot with @BotFather, paste its token below and your agent answers customers on Telegram for real.",
     },
-    sheets: (shop?.sheets ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      rows: s._count.rows,
-      status: "connected",
-      note: "Server-side connector: the agent reads and appends rows through this workbook.",
-    })),
     recentEvents: events.map((e) => ({ id: e.id, channel: e.channel, providerMessageId: e.providerMessageId, status: e.status, error: e.error, receivedAt: e.receivedAt })),
     recentOutbound: outbound.map((o) => ({ id: o.id, provider: o.provider, state: o.state, error: o.error, body: o.body.slice(0, 80), createdAt: o.createdAt })),
   });

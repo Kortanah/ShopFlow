@@ -50,12 +50,10 @@ type IntegrationData = {
     webhookReady: boolean;
     note: string;
   };
-  sheets: { id: string; name: string; rows: number; status: string; note: string }[];
   recentEvents: { id: string; channel: string; providerMessageId: string; status: string; error: string | null; receivedAt: string }[];
   recentOutbound: { id: string; provider: string; state: string; error: string | null; body: string; createdAt: string }[];
 };
 
-type SheetData = { id: string; name: string; columns: string[]; rows: string[][] };
 
 type TgCheckResponse = {
   ok: boolean;
@@ -381,7 +379,6 @@ function WhatsAppWizard({
 export function IntegrationsView() {
   const { shop, refresh } = useSession();
   const [data, setData] = useState<IntegrationData | null>(null);
-  const [sheets, setSheets] = useState<SheetData[]>([]);
   const [tgToken, setTgToken] = useState("");
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState("");
@@ -414,7 +411,6 @@ export function IntegrationsView() {
   async function load() {
     try {
       setData(await api.get<IntegrationData>("/api/integrations"));
-      setSheets((await api.get<{ sheets: SheetData[] }>("/api/sheets")).sheets);
     } catch {
       toast.error("Could not load integrations");
     }
@@ -617,16 +613,6 @@ export function IntegrationsView() {
       toast.success(action === "disconnect_whatsapp" ? "WhatsApp disconnected" : "Telegram disconnected");
     } catch {
       toast.error("Could not update the connection");
-    }
-  }
-
-  async function appendRow(sheetId: string, columns: string[]) {
-    try {
-      await api.post("/api/sheets", { sheetId, values: columns.map((c) => (c.toLowerCase().includes("sku") ? "MM-NEW-01" : c.toLowerCase().includes("product") ? "New item" : c.toLowerCase().includes("stock") ? "10" : "0.00")) });
-      await load();
-      toast.success("Row appended by the connector");
-    } catch {
-      toast.error("Could not append");
     }
   }
 
@@ -986,58 +972,6 @@ export function IntegrationsView() {
             {!data.telegram.webhookReady && (
               <p className="text-xs text-muted-foreground">Open the app on its public domain once — Telegram webhooks need a public HTTPS address, and reconnecting then registers it automatically.</p>
             )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Google Sheets */}
-      <Card className="rounded-3xl border-2 shadow-chunky">
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2.5 font-heading text-base">
-              <span className="grid size-9 place-items-center rounded-xl bg-secondary text-secondary-foreground"><Table2 className="size-4" /></span>
-              Google Sheets
-            </CardTitle>
-            <Badge className="rounded-full border-transparent bg-canopy px-3 py-1 text-canopy-foreground">Connected</Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            The connector runs server-side only: flow nodes read live rows into the agent's context and append rows when tools fire.
-          </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            {sheets.map((s) => (
-              <div key={s.id} className="overflow-hidden rounded-2xl border">
-                <div className="flex items-center justify-between border-b bg-muted px-3 py-2">
-                  <p className="text-xs font-bold">{s.name}</p>
-                  <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-[11px]" onClick={() => appendRow(s.id, s.columns)}>
-                    <PlugZap className="size-3" /> Append row
-                  </Button>
-                </div>
-                <div className="thin-scroll overflow-x-auto">
-                  <table className="w-full text-left text-[11px]">
-                    <thead>
-                      <tr className="border-b bg-background">
-                        {s.columns.map((c) => (
-                          <th key={c} className="px-3 py-1.5 font-bold">{c}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {s.rows.slice(0, 5).map((r, i) => (
-                        <tr key={i} className="border-b last:border-0">
-                          {r.map((cell, j) => (
-                            <td key={j} className="whitespace-nowrap px-3 py-1.5 text-muted-foreground">{cell}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="px-3 py-1.5 text-[10px] text-muted-foreground">{s.rows.length} rows total</p>
-              </div>
-            ))}
-            {sheets.length === 0 && <p className="text-sm text-muted-foreground">No sheets connected yet.</p>}
           </div>
         </CardContent>
       </Card>

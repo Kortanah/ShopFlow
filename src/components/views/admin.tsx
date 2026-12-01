@@ -1503,7 +1503,6 @@ const TRASH_MODEL_LABEL: Record<string, string> = {
   Order: "Orders",
   Conversation: "Conversations",
   GatewayConfig: "Gateways",
-  Sheet: "Sheets",
 };
 
 function TrashTab() {
