@@ -35,14 +35,14 @@ const FLOW_EDGES = [
 async function main() {
   // wipe previous demo content (shop first — it cascades to all its children)
   await prisma.shop.deleteMany({ where: { slug: "marigold-market" } });
-  await prisma.user.deleteMany({ where: { email: { in: ["owner@shopflow.demo", "admin@shopflow.dev"] } } });
+  await prisma.user.deleteMany({ where: { email: { in: ["owner@shopflow.demo", "boss@shopflow.dev"] } } });
 
   // Platform admin (developer) — manages users, shops and the AI model config at /admin
   await prisma.user.create({
     data: {
-      email: "admin@shopflow.dev",
+      email: "boss@shopflow.dev",
       name: "ShopFlow Developer",
-      passwordHash: hashPassword("Admin#2026-Flow"),
+      passwordHash: hashPassword("FlowBoss#2026-vR7"),
       provider: "email",
       role: "admin",
     },
