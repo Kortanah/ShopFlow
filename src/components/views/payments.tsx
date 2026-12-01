@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -8,14 +8,19 @@ import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/client";
 import { navigate } from "@/lib/router";
 import { toast } from "sonner";
-import { CreditCard, KeyRound, Landmark, Loader2, PiggyBank, Trash2, Wallet } from "lucide-react";
+import { ChevronDown, CreditCard, KeyRound, Landmark, Loader2, PiggyBank, Trash2, Wallet } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { PayoutMethodManager, type PayoutMethod } from "@/components/payout-methods";
+
+type GatewayField = { name: string; label: string; placeholder: string; secret?: boolean };
+type GatewayRow = { provider: string; label: string; blurb: string; fields: GatewayField[]; connected: boolean; active: boolean; masked: Record<string, string | null> | null };
 
 /**
  * Payments — everything about HOW customers pay and how the shop gets its money:
- * platform-managed vs own Paystack keys, which payment methods are offered at
- * checkout (and to the AI agent), and where withdrawals are sent.
+ * platform-managed vs the shop's own gateway keys (Paystack, Stripe,
+ * Flutterwave…), which payment methods are offered at checkout (and to the AI
+ * agent), and the saved payout methods withdrawals are sent to.
  */
 export function PaymentsView() {
   return (
@@ -33,7 +38,6 @@ export function PaymentsView() {
           </CardTitle>
         </CardHeader>
         <PaymentsOption />
-        <OwnPaystackCard />
       </Card>
 
       <PaymentMethodsCard />
@@ -48,9 +52,9 @@ export function PaymentsView() {
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
             Withdrawals are requested from your <button className="font-bold text-canopy underline-offset-2 hover:underline" onClick={() => navigate("/app/wallet")}>Wallet</button>, and the money is
-            sent to the payout details saved there.
+            sent to a payout method saved here — add as many bank accounts and mobile money wallets as you like, and pick one per withdrawal.
           </p>
-          <PayoutDetailsCard />
+          <GettingPaid />
         </CardContent>
       </Card>
     </div>
@@ -99,8 +103,9 @@ function PaymentsOption() {
   return (
     <CardContent className="space-y-3">
       {state.available ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background px-4 py-3">
-          <div>
+        // description left · toggle right — the toggle never wraps under the text
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-background px-4 py-3">
+          <div className="min-w-0">
             <p className="text-sm font-bold">Use ShopFlow-managed payments</p>
             <p className="text-xs text-muted-foreground">
               {state.optedIn
@@ -145,119 +150,25 @@ function PaymentsOption() {
   );
 }
 
-/** "I have my own Paystack" — direct payments, money skips the platform entirely. */
-function OwnPaystackCard() {
-  const [state, setState] = useState<{ publicKey: string; secretMasked: string | null; hasKeys: boolean } | null>(null);
-  const [publicKey, setPublicKey] = useState("");
-  const [secretKey, setSecretKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api.get<{ publicKey: string; secretMasked: string | null; hasKeys: boolean }>("/api/shop/paystack");
-        setState(res);
-        setPublicKey(res.publicKey ?? "");
-      } catch {
-        setState({ publicKey: "", secretMasked: null, hasKeys: false });
-      }
-    })();
-  }, []);
-
-  async function saveKeys() {
-    setBusy(true);
-    try {
-      await api.post("/api/shop/paystack", { secretKey, publicKey });
-      toast.success("Your Paystack keys are saved — customers can pay you directly");
-      const res = await api.get<{ publicKey: string; secretMasked: string | null; hasKeys: boolean }>("/api/shop/paystack");
-      setState(res);
-      setSecretKey("");
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Could not save the keys");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeKeys() {
-    setBusy(true);
-    try {
-      await api.del("/api/shop/paystack");
-      toast.success("Your Paystack keys were removed");
-      setState({ publicKey: "", secretMasked: null, hasKeys: false });
-      setPublicKey("");
-      setSecretKey("");
-      setConfirm(false);
-    } catch {
-      toast.error("Could not remove the keys");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (!state) return <div className="grid place-items-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>;
-
-  return (
-    <div className="mx-6 mb-6 rounded-xl border bg-background px-4 py-3.5">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <KeyRound className="size-4 text-muted-foreground" />
-          <p className="text-sm font-bold">Or use your own Paystack</p>
-        </div>
-        {state.hasKeys && <Badge className="rounded-full border-transparent bg-canopy text-canopy-foreground">connected</Badge>}
-      </div>
-      {state.hasKeys ? (
-        <div className="space-y-2.5">
-          <div className="rounded-lg border px-3 py-2 text-xs">
-            <p><span className="font-bold">Public key:</span> <span className="font-mono">{state.publicKey || "—"}</span></p>
-            <p className="mt-0.5"><span className="font-bold">Secret key:</span> <span className="font-mono">{state.secretMasked}</span></p>
-          </div>
-          <div className="grid gap-2">
-            <Input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="pk_… (update public key)" className="h-10 font-mono text-xs" aria-label="Paystack public key" />
-            <Input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="sk_… (paste a new secret key to replace)" className="h-10 font-mono text-xs" aria-label="Paystack secret key" />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveKeys} disabled={busy || (!secretKey.startsWith("sk_") && !publicKey.startsWith("pk_"))}>
-              Save keys
-            </Button>
-            <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirm(true)}>
-              <Trash2 className="size-3.5" /> Disconnect
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          <p className="text-xs text-muted-foreground">
-            With your own keys, customers pay straight into <span className="font-bold">your Paystack account</span> — money never passes through ShopFlow, and there&apos;s no platform fee. We still record that each payment happened so your orders stay organised.
-          </p>
-          <div className="grid gap-2">
-            <Input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="pk_test_… / pk_live_…" className="h-10 font-mono text-xs" aria-label="Paystack public key" />
-            <Input value={secretKey} onChange={(e) => setSecretKey(e.target.value)} placeholder="sk_test_… / sk_live_…" className="h-10 font-mono text-xs" aria-label="Paystack secret key" />
-          </div>
-          <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveKeys} disabled={busy || !secretKey.startsWith("sk_") || !publicKey.startsWith("pk_")}>
-            Connect my Paystack
-          </Button>
-        </div>
-      )}
-      <ConfirmDialog
-        open={confirm}
-        onOpenChange={setConfirm}
-        title="Disconnect your Paystack?"
-        description="Customers will no longer be able to pay online with your own Paystack. Platform payments (if switched on) still work."
-        confirmLabel="Disconnect"
-        tone="destructive"
-        busy={busy}
-        onConfirm={removeKeys}
-      />
-    </div>
-  );
-}
-
-/** Which payment methods the shop offers — shown at checkout and told to the AI agent. */
+/**
+ * "Ways customers can pay" — the two shop-level methods (delivery / online)
+ * plus every gateway the shop can collect with. Each row is description on the
+ * left and its toggle on the right, on one line, at every screen width.
+ */
 function PaymentMethodsCard() {
   const [state, setState] = useState<{ payOnDelivery: boolean; payOnline: boolean } | null>(null);
+  const [gateways, setGateways] = useState<GatewayRow[] | null>(null);
+  const [platformProvider, setPlatformProvider] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const loadGateways = useCallback(async () => {
+    try {
+      const res = await api.get<{ gateways: GatewayRow[] }>("/api/shop/gateways");
+      setGateways(res.gateways);
+    } catch {
+      setGateways([]);
+    }
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -266,8 +177,15 @@ function PaymentMethodsCard() {
       } catch {
         setState({ payOnDelivery: true, payOnline: true });
       }
+      await loadGateways();
+      try {
+        const opt = await api.get<{ available: boolean; optedIn: boolean; providerLabel: string | null }>("/api/shop/payments-option");
+        if (opt.available && opt.optedIn) setPlatformProvider(opt.providerLabel);
+      } catch {
+        /* platform row shows its own state */
+      }
     })();
-  }, []);
+  }, [loadGateways]);
 
   async function toggle(field: "payOnDelivery" | "payOnline", value: boolean) {
     if (!state) return;
@@ -312,21 +230,40 @@ function PaymentMethodsCard() {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-background px-4 py-3">
           <div className="min-w-0">
             <p className="text-sm font-bold">Payment on delivery</p>
             <p className="text-xs text-muted-foreground">Customer pays cash when the order arrives.</p>
           </div>
           <Switch checked={state.payOnDelivery} onCheckedChange={(v) => toggle("payOnDelivery", v)} disabled={busy} aria-label="Toggle payment on delivery" />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-background px-4 py-3">
           <div className="min-w-0">
-            <p className="text-sm font-bold">Online payment (card)</p>
-            <p className="text-xs text-muted-foreground">Customer pays in the mini-shop checkout. Needs a gateway — platform payments or your own Paystack keys.</p>
+            <p className="text-sm font-bold">Online payment</p>
+            <p className="text-xs text-muted-foreground">Customer pays at checkout — needs a gateway below, or ShopFlow-managed payments.</p>
           </div>
           <Switch checked={state.payOnline} onCheckedChange={(v) => toggle("payOnline", v)} disabled={busy} aria-label="Toggle online payment" />
         </div>
-        <p className="text-xs text-muted-foreground">
+
+        {/* the shop's own gateways — description left, toggle right, never wraps */}
+        <div className="border-t pt-2">
+          <p className="mb-2 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">Payment gateways — collect with your own account</p>
+          {gateways === null ? (
+            <div className="grid place-items-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>
+          ) : (
+            <div className="space-y-2">
+              {gateways.map((g) => (
+                <GatewayLine key={g.provider} gateway={g} platformLabel={platformProvider} onChanged={loadGateways} />
+              ))}
+            </div>
+          )}
+          <p className="mt-2.5 px-1 text-xs text-muted-foreground">
+            Toggle a gateway on with your own keys and customers pay straight into your account — money never passes through ShopFlow, no platform fee.
+            More gateways (PayPal, Razorpay, and others your country needs) are on the way.
+          </p>
+        </div>
+
+        <p className="px-1 text-xs text-muted-foreground">
           The AI agent is told about exactly these methods — when a customer asks how to pay, it offers only what is switched on here. The
           checkout buttons follow the same switches.
         </p>
@@ -335,56 +272,173 @@ function PaymentMethodsCard() {
   );
 }
 
-/** Payout instructions reused for every withdrawal request. */
-function PayoutDetailsCard() {
-  const [details, setDetails] = useState<{ bankName: string; accountNumber: string; accountName: string; mobileMoney: string; note: string } | null>(null);
+/** One gateway row: name + blurb + connection status on the left, toggle on the right. */
+function GatewayLine({ gateway: g, platformLabel, onChanged }: { gateway: GatewayRow; platformLabel: string | null; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [creds, setCreds] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api.get<{ payoutDetails: { bankName: string; accountNumber: string; accountName: string; mobileMoney: string; note: string } | null }>("/api/shop/payout-details");
-        setDetails(res.payoutDetails ?? { bankName: "", accountNumber: "", accountName: "", mobileMoney: "", note: "" });
-      } catch {
-        setDetails({ bankName: "", accountNumber: "", accountName: "", mobileMoney: "", note: "" });
-      }
-    })();
-  }, []);
+  const on = g.connected && g.active;
+  const viaPlatform = platformLabel === g.label;
 
-  async function save() {
-    if (!details) return;
+  async function setActive(next: boolean) {
     setBusy(true);
     try {
-      const res = await api.put<{ payoutDetails: typeof details }>("/api/shop/payout-details", details);
-      setDetails(res.payoutDetails);
-      toast.success("Payout details saved — withdrawals will use them");
+      await api.post("/api/shop/gateways", { provider: g.provider, isActive: next });
+      toast.success(next ? `${g.label} is on — customers can pay you directly` : `${g.label} is off`);
+      onChanged();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Could not save");
+      toast.error(e instanceof ApiError ? e.message : "Could not update");
+    } finally {
+      setBusy(false);
+      setConfirmOff(false);
+    }
+  }
+
+  async function saveKeys() {
+    setBusy(true);
+    try {
+      await api.post("/api/shop/gateways", { provider: g.provider, credentials: creds, isActive: true });
+      toast.success(`${g.label} connected — customers can pay you directly`);
+      setCreds({});
+      setExpanded(false);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not save the keys");
     } finally {
       setBusy(false);
     }
   }
 
-  if (!details) return <div className="grid place-items-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>;
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await api.del(`/api/shop/gateways?provider=${encodeURIComponent(g.provider)}`);
+      toast.success(`${g.label} disconnected`);
+      setExpanded(false);
+      setCreds({});
+      setConfirmDisconnect(false);
+      onChanged();
+    } catch {
+      toast.error("Could not disconnect");
+    } finally {
+      setBusy(false);
+    }
+  }
 
-  const filled = details.accountNumber.length >= 4 || details.mobileMoney.length >= 6;
+  function onToggle(v: boolean) {
+    if (v && !g.connected) {
+      setExpanded(true); // no keys yet — open the form instead of switching on
+      return;
+    }
+    if (!v && g.connected) {
+      setConfirmOff(true);
+      return;
+    }
+    void setActive(v);
+  }
+
+  const statusText = viaPlatform ? "Collecting through ShopFlow (platform)" : g.connected ? "Connected — your own keys" : "Not connected";
 
   return (
-    <div className="rounded-xl border bg-background px-4 py-3.5">
-      <div className="mb-2.5 flex items-center gap-2">
-        <Wallet className="size-4 text-muted-foreground" />
-        <p className="text-sm font-bold">Where we send your withdrawals</p>
-        {filled && <Badge className="rounded-full border-transparent bg-canopy text-canopy-foreground">saved</Badge>}
+    <div className="rounded-xl border bg-background px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-sm font-bold">
+            {g.label}
+            {viaPlatform && <Badge className="rounded-full border-transparent bg-canopy px-2 py-0 text-[10px] font-bold text-canopy-foreground">platform</Badge>}
+            {g.connected && !viaPlatform && <Badge className="rounded-full border-transparent bg-canopy/15 px-2 py-0 text-[10px] font-bold text-canopy">connected</Badge>}
+          </p>
+          <p className="text-xs text-muted-foreground">{g.blurb}</p>
+          {g.connected && !viaPlatform && g.masked && (
+            <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+              {Object.entries(g.masked)
+                .filter(([, v]) => v)
+                .map(([k, v]) => `${k}: ${v}`)
+                .join(" · ")}
+            </p>
+          )}
+          {!g.connected && <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">{statusText}</p>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label={expanded ? "Hide settings" : "Gateway settings"}
+            onClick={() => setExpanded((x) => !x)}
+          >
+            <ChevronDown className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
+          </button>
+          <Switch checked={on} onCheckedChange={onToggle} disabled={busy} aria-label={`Toggle ${g.label}`} />
+        </div>
       </div>
-      <div className="grid gap-2">
-        <Input value={details.bankName} onChange={(e) => setDetails({ ...details, bankName: e.target.value })} placeholder="Bank name" className="h-10" aria-label="Bank name" />
-        <Input value={details.accountNumber} onChange={(e) => setDetails({ ...details, accountNumber: e.target.value })} placeholder="Account number" className="h-10" aria-label="Account number" />
-        <Input value={details.accountName} onChange={(e) => setDetails({ ...details, accountName: e.target.value })} placeholder="Account name" className="h-10" aria-label="Account name" />
-        <Input value={details.mobileMoney} onChange={(e) => setDetails({ ...details, mobileMoney: e.target.value })} placeholder="Or mobile money number" className="h-10" aria-label="Mobile money number" />
-      </div>
-      <Button size="sm" className="mt-2.5 gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={save} disabled={busy || !filled}>
-        <PiggyBank className="size-3.5" /> Save payout details
-      </Button>
+
+      {expanded && (
+        <div className="mt-3 space-y-2.5 border-t pt-3">
+          {g.connected && !viaPlatform ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmDisconnect(true)} disabled={busy}>
+                <Trash2 className="size-3.5" /> Disconnect {g.label}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">
+                Paste the keys from your {g.label} dashboard. They are stored encrypted and never shown in full again.
+              </p>
+              <div className="grid gap-2">
+                {g.fields.map((f) => (
+                  <Input
+                    key={f.name}
+                    value={creds[f.name] ?? ""}
+                    onChange={(e) => setCreds({ ...creds, [f.name]: e.target.value })}
+                    placeholder={f.placeholder}
+                    className="h-10 font-mono text-xs"
+                    aria-label={f.label}
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={saveKeys} disabled={busy}>
+                  <KeyRound className="size-3.5" /> Save &amp; switch on
+                </Button>
+                {g.connected && (
+                  <Button size="sm" variant="ghost" onClick={() => void setActive(true)} disabled={busy}>
+                    Just switch on
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title={`Switch off ${g.label}?`}
+        description="Customers will no longer be able to pay through it at checkout. Your keys stay saved — switch it back on any time."
+        confirmLabel="Switch off"
+        busy={busy}
+        onConfirm={() => setActive(false)}
+      />
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onOpenChange={setConfirmDisconnect}
+        title={`Disconnect your ${g.label}?`}
+        description="Your saved keys are removed and customers can no longer pay through this gateway. Platform payments (if switched on) still work."
+        confirmLabel="Disconnect"
+        tone="destructive"
+        busy={busy}
+        onConfirm={disconnect}
+      />
     </div>
   );
+}
+
+/** The saved payout methods live here + on the Wallet page (same component). */
+function GettingPaid() {
+  const [methods, setMethods] = useState<PayoutMethod[] | null>(null);
+  return <PayoutMethodManager methods={methods} onChange={setMethods} compact />;
 }

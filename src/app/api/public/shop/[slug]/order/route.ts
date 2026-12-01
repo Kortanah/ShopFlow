@@ -1,8 +1,8 @@
 import { db } from "@/lib/db";
 import { jsonError } from "@/lib/auth";
 import { getPlatformSettings } from "@/lib/platform-settings";
-import { resolvePaystackKeys } from "@/lib/pay";
-import { initTransaction } from "@/lib/paystack";
+import { resolveCollectionGateway } from "@/lib/pay";
+import { initCollection } from "@/lib/collectors";
 import { randomUUID } from "crypto";
 
 // Route reads session/DB — never cache.
@@ -49,16 +49,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
 
   const customerName = String(body?.customerName ?? "").trim() || `Customer ${digits.slice(-4)}`;
 
-  // ── payment: Paystack "on behalf of" the shop (platform ledger) or the
-  //    shop's own Paystack (direct) — delivery orders skip this entirely ──
-  const paystack = deliveryMode === "paynow" ? await resolvePaystackKeys(shop.id, shop.usePlatformPayments) : null;
-  if (deliveryMode === "paynow" && !paystack) {
+  // ── payment: the platform's gateway "on behalf of" the shop (platform
+  //    ledger) or the shop's own connected gateway (direct) — delivery orders
+  //    skip this entirely ──
+  const gw = deliveryMode === "paynow" ? await resolveCollectionGateway(shop.id, shop.usePlatformPayments) : null;
+  if (deliveryMode === "paynow" && !gw) {
     return jsonError("Online payment isn't available for this shop yet — choose payment on delivery.", 409);
   }
-  const paystackRef = paystack ? `SFS-${randomUUID().slice(0, 8).toUpperCase()}` : null;
-  const paymentMethod = deliveryMode === "paynow" && paystack ? `paystack:${paystack.scope}` : "on_delivery";
-  const paymentStatus = deliveryMode === "paynow" && paystack ? "processing" : "unpaid";
-  const providerLabel = paystack?.scope === "platform" ? "Paystack (ShopFlow)" : paystack ? "Paystack" : null;
+  const paystackRef = gw ? `SFS-${randomUUID().slice(0, 8).toUpperCase()}` : null;
+  const paymentMethod = deliveryMode === "paynow" && gw ? `${gw.provider}:${gw.scope}` : "on_delivery";
+  const paymentStatus = deliveryMode === "paynow" && gw ? "processing" : "unpaid";
+  const providerLabel = gw ? (gw.scope === "platform" ? `${gw.label} (ShopFlow)` : gw.label) : null;
 
   // ── validate items against the live catalog (prices come from the DB only) ──
   const rawItems = Array.isArray(body?.items) ? (body.items as OrderItemInput[]) : [];
@@ -137,28 +138,33 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     });
   }
 
-  // ── pay now: start the Paystack charge and send the customer to it ──
-  if (paystack && paystackRef) {
+  // ── pay now: start the gateway charge and send the customer to it ──
+  if (gw && paystackRef) {
     const origin = new URL(req.url).origin;
     try {
-      const init = await initTransaction({
-        secretKey: paystack.secretKey,
+      // Stripe ignores our reference and verifies by session id — let its
+      // success_url template drop the session id where our flow expects it.
+      const callbackUrl = gw.provider === "stripe" ? `${origin}/s/${slug}?pay={CHECKOUT_SESSION_ID}` : `${origin}/s/${slug}?pay=${paystackRef}`;
+      const init = await initCollection(gw.provider, gw.creds, {
         email: `${digits}@pay.shopflow.app`,
         amountMinor: Math.round(result.total * 100),
         currency: shop.currency,
         reference: paystackRef,
-        callbackUrl: `${origin}/s/${slug}?pay=${paystackRef}`,
+        callbackUrl,
         metadata: { orderId: result.id, shop: shop.name, phone: contact, deliveryAddress: address || null },
       });
+      // Stripe hands back its session id as the reference — store that instead.
+      const finalRef = init.reference;
+      if (finalRef !== paystackRef) await db.order.update({ where: { id: result.id }, data: { paystackRef: finalRef } });
       return Response.json({
         ok: true,
         order: { id: result.id, ref: result.id.slice(-6).toUpperCase(), total: result.total, paymentStatus: result.paymentStatus },
         payment: {
-          kind: "paystack" as const,
-          providerLabel,
-          authorizationUrl: init.authorizationUrl,
-          reference: paystackRef,
-          message: `Redirecting you to Paystack to pay ${result.total.toFixed(2)} ${shop.currency} — your order is reserved.`,
+          kind: "gateway" as const,
+          providerLabel: init.providerLabel,
+          authorizationUrl: init.redirectUrl,
+          reference: finalRef,
+          message: `Redirecting you to ${init.providerLabel} to pay ${result.total.toFixed(2)} ${shop.currency} — your order is reserved.`,
         },
       });
     } catch (e) {

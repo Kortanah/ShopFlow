@@ -13,11 +13,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { PayoutMethodManager, payoutMethodLine, type PayoutMethod } from "@/components/payout-methods";
 
 type Earnings = {
   currency: string;
   usePlatformPayments: boolean;
-  payoutDetails: { bankName: string; accountNumber: string; accountName: string; mobileMoney: string; note: string } | null;
+  payoutMethods: PayoutMethod[] | null;
   totals: { salesGross: number; fees: number; paidOut: number; pending: number; available: number };
   entries: { id: string; type: string; amount: number; currency: string; note: string | null; createdAt: string }[];
   withdrawals: { id: string; amount: number; currency: string; status: string; adminNote: string | null; createdAt: string; processedAt: string | null }[];
@@ -26,7 +27,8 @@ type Earnings = {
 /**
  * Wallet — the shop's money view when the platform collects payments on its
  * behalf: balance, the full ledger (sales, platform fees, payouts), withdrawal
- * requests and the payout details they are sent to.
+ * requests and the saved payout methods (bank accounts + mobile money wallets)
+ * they are sent to.
  */
 export function WalletView() {
   const { shop } = useSession();
@@ -35,20 +37,13 @@ export function WalletView() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState("");
-  const [bankName, setBankName] = useState("");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [accountName, setAccountName] = useState("");
-  const [mobileMoney, setMobileMoney] = useState("");
+  const [methodId, setMethodId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const res = await api.get<Earnings>("/api/shop/earnings");
       setData(res);
-      const d = res.payoutDetails;
-      setBankName(d?.bankName ?? "");
-      setAccountNumber(d?.accountNumber ?? "");
-      setAccountName(d?.accountName ?? "");
-      setMobileMoney(d?.mobileMoney ?? "");
+      setMethodId((cur) => cur ?? res.payoutMethods?.find((m) => m.isDefault)?.id ?? res.payoutMethods?.[0]?.id ?? null);
     } catch {
       setData(null);
     }
@@ -58,10 +53,16 @@ export function WalletView() {
     void load();
   }, [load]);
 
+  const methods = data?.payoutMethods ?? null;
+  const setMethods = (m: PayoutMethod[]) => {
+    setData((d) => (d ? { ...d, payoutMethods: m } : d));
+    if (!m.find((x) => x.id === methodId)) setMethodId(m.find((x) => x.isDefault)?.id ?? m[0]?.id ?? null);
+  };
+
   async function requestWithdrawal() {
     setBusy(true);
     try {
-      await api.post("/api/shop/withdrawals", { amount: Number(amount) || 0, bankName, accountNumber, accountName, mobileMoney });
+      await api.post("/api/shop/withdrawals", { amount: Number(amount) || 0, payoutMethodId: methodId });
       toast.success("Withdrawal requested — the ShopFlow team will process it shortly");
       setOpen(false);
       setConfirm(false);
@@ -104,7 +105,6 @@ export function WalletView() {
   }
 
   const t = data.totals;
-  const d = data.payoutDetails;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -195,24 +195,13 @@ export function WalletView() {
         </CardContent>
       </Card>
 
-      {/* Payout destination */}
+      {/* Saved payout methods — several bank accounts and/or mobile money wallets */}
       <Card className="rounded-2xl border-2 shadow-chunky">
         <CardHeader className="pb-3">
           <CardTitle className="font-heading text-base">Where we send your withdrawals</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid gap-2">
-            <Input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Bank name (e.g. GCB Bank)" aria-label="Bank name" />
-            <Input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="Account number" aria-label="Account number" />
-            <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Account name" aria-label="Account name" />
-            <Input value={mobileMoney} onChange={(e) => setMobileMoney(e.target.value)} placeholder="Or mobile money number (e.g. MoMo)" aria-label="Mobile money number" />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {d ? "Saved — these details are attached to every withdrawal request." : "Not saved yet — fill this in before requesting a withdrawal (you can also edit it in Payments)."}
-          </p>
-          <Button size="sm" className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={savePayout} disabled={!(accountNumber.length >= 4 || mobileMoney.length >= 6)}>
-            Save payout details
-          </Button>
+        <CardContent>
+          <PayoutMethodManager methods={methods} onChange={setMethods} compact />
         </CardContent>
       </Card>
 
@@ -229,13 +218,37 @@ export function WalletView() {
               <p className="text-xs text-muted-foreground">Up to {money(t.available, data.currency)} right now.</p>
             </div>
             <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Where should the money go?</p>
-            <div className="grid gap-2">
-              <Input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Bank name (e.g. GCB Bank)" aria-label="Bank name" />
-              <Input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="Account number" aria-label="Account number" />
-              <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Account name" aria-label="Account name" />
-              <Input value={mobileMoney} onChange={(e) => setMobileMoney(e.target.value)} placeholder="Or mobile money number (e.g. MoMo)" aria-label="Mobile money number" />
-            </div>
-            <Button className="w-full bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirm(true)} disabled={busy || !amount || Number(amount) <= 0}>
+            {methods && methods.length ? (
+              <div className="grid gap-1.5">
+                {methods.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMethodId(m.id)}
+                    className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                      methodId === m.id ? "border-canopy bg-canopy/5" : "bg-background"
+                    }`}
+                    aria-pressed={methodId === m.id}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{m.holderName}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{payoutMethodLine(m)}</span>
+                    </span>
+                    {m.isDefault && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">default</span>}
+                  </button>
+                ))}
+                <p className="text-xs text-muted-foreground">Add more bank accounts or mobile money wallets any time — they live under your wallet.</p>
+              </div>
+            ) : (
+              <p className="rounded-xl border bg-background px-3.5 py-2.5 text-xs text-muted-foreground">
+                No payout method saved yet — add a bank account or mobile money wallet below, then request the withdrawal.
+              </p>
+            )}
+            <Button
+              className="w-full bg-canopy text-canopy-foreground hover:bg-canopy/90"
+              onClick={() => setConfirm(true)}
+              disabled={busy || !amount || Number(amount) <= 0 || !methodId}
+            >
               Request {amount ? money(Number(amount), data.currency) : "withdrawal"}
             </Button>
           </div>
@@ -246,26 +259,15 @@ export function WalletView() {
         open={confirm}
         onOpenChange={setConfirm}
         title={`Request ${amount ? money(Number(amount), data.currency) : "this withdrawal"}?`}
-        description="The ShopFlow team reviews and sends the money to the account you entered. You'll see it as Processing until it's paid."
+        description={`The ShopFlow team reviews and sends the money to ${
+          methods?.find((m) => m.id === methodId) ? payoutMethodLine(methods.find((m) => m.id === methodId)!) : "your saved payout method"
+        }. You'll see it as Processing until it's paid.`}
         confirmLabel="Yes, request it"
         busy={busy}
         onConfirm={requestWithdrawal}
       />
     </div>
   );
-
-  async function savePayout() {
-    setBusy(true);
-    try {
-      await api.put("/api/shop/payout-details", { bankName, accountNumber, accountName, mobileMoney, note: "" });
-      toast.success("Payout details saved — withdrawals will use them");
-      await load();
-    } catch {
-      toast.error("Could not save");
-    } finally {
-      setBusy(false);
-    }
-  }
 }
 
 /** Compact dashboard card — balance at a glance, links into the full wallet. */

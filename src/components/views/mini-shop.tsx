@@ -50,7 +50,7 @@ type CheckoutInfo = {
   currency: string;
   country: string | null;
   siteOrdersEnabled: boolean;
-  payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null; paystackAvailable: boolean; payOnDelivery: boolean; payOnline: boolean };
+  payment: { kind: "platform" | "direct"; providerLabel: string | null; feePercent: number | null; gatewayAvailable: boolean; payOnDelivery: boolean; payOnline: boolean };
 };
 
 export function MiniShopView({ slug: slugParam }: { slug: string }) {
@@ -78,7 +78,7 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   // Tracks which cart key has been (re)loaded, so the persist effect never
   // writes the previous shop's cart — or an empty one — under a new key.
   const loadedKey = useRef<string | null>(null);
-  // Coming back from Paystack: /s/<slug>?pay=<reference> — confirm the charge
+  // Coming back from the gateway: /s/<slug>?pay=<reference> — confirm the charge
   // once, then clean the URL so a refresh doesn't re-verify.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -748,8 +748,8 @@ function CheckoutSheet({
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
   const [verifyState, setVerifyState] = useState<"checking" | "paid" | "failed">("checking");
   const [verifyMessage, setVerifyMessage] = useState("");
-  const payLabel = checkout?.payment.paystackAvailable ? "Paystack" : null;
-  const canPayNow = checkout?.payment.paystackAvailable === true;
+  const payLabel = checkout?.payment.gatewayAvailable ? checkout?.payment.providerLabel ?? "online payment" : null;
+  const canPayNow = checkout?.payment.gatewayAvailable === true;
   // The shop decides which ways to pay exist (Payments page); the checkout follows.
   const allowDelivery = checkout?.payment.payOnDelivery !== false;
   const allowOnline = checkout?.payment.payOnline !== false;
@@ -803,7 +803,7 @@ function CheckoutSheet({
     };
   }, [mode, countryIso, ccKey]);
 
-  // returning from Paystack (?pay=<reference>): confirm the charge once, up front
+  // returning from the gateway (?pay=<reference>): confirm the charge once, up front
   useEffect(() => {
     if (mode !== "verify" || !verifyRef) return;
     let dead = false;
@@ -879,8 +879,8 @@ function CheckoutSheet({
           address: deliveryMode === "delivery" ? (profile && address.trim() === profile.address ? profile.address : address.trim()) : undefined,
         }
       );
-      if (res.payment.kind === "paystack" && res.payment.authorizationUrl) {
-        // hand the customer to Paystack — the order is already reserved
+      if (res.payment.kind === "gateway" && res.payment.authorizationUrl) {
+        // hand the customer to the gateway — the order is already reserved
         setRedirectUrl(res.payment.authorizationUrl);
         setOrderResult({ ref: res.order.ref, total: res.order.total, message: res.payment.message });
         setStep("redirect");

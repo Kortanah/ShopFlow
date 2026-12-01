@@ -122,6 +122,8 @@ export function AdminView() {
         key={item.key}
         onClick={() => {
           setTab(item.key);
+          // switch cleanly: start the section at the top instead of landing mid-page
+          window.scrollTo(0, 0);
           onClick?.();
         }}
         className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
@@ -194,20 +196,24 @@ export function AdminView() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8">
+          {/* Tabs stay mounted and just show/hide (data-[state=inactive]:hidden):
+              remounting on every click unmounted the previous section and
+              refetched from scratch — the blank flash + scroll jump read as a
+              "glitch" in the side menu. */}
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsContent value="overview">
+            <TabsContent value="overview" forceMount className="data-[state=inactive]:hidden">
               {overview && <OverviewTab data={overview} />}
             </TabsContent>
-            <TabsContent value="users"><UsersTab /></TabsContent>
-            <TabsContent value="shops"><ShopsTab /></TabsContent>
-            <TabsContent value="ai">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
-            <TabsContent value="meta"><MetaTab /></TabsContent>
-            <TabsContent value="gateways"><GatewaysTab /></TabsContent>
-            <TabsContent value="payouts"><PayoutsTab /></TabsContent>
-            <TabsContent value="events"><EventsTab /></TabsContent>
-            <TabsContent value="data"><DataTab /></TabsContent>
-            <TabsContent value="trash"><TrashTab /></TabsContent>
-            <TabsContent value="platform"><PlatformTab /></TabsContent>
+            <TabsContent value="users" forceMount className="data-[state=inactive]:hidden"><UsersTab /></TabsContent>
+            <TabsContent value="shops" forceMount className="data-[state=inactive]:hidden"><ShopsTab /></TabsContent>
+            <TabsContent value="ai" forceMount className="data-[state=inactive]:hidden">{overview && <AiTab ai={overview.ai} onSaved={load} />}</TabsContent>
+            <TabsContent value="meta" forceMount className="data-[state=inactive]:hidden"><MetaTab /></TabsContent>
+            <TabsContent value="gateways" forceMount className="data-[state=inactive]:hidden"><GatewaysTab /></TabsContent>
+            <TabsContent value="payouts" forceMount className="data-[state=inactive]:hidden"><PayoutsTab /></TabsContent>
+            <TabsContent value="events" forceMount className="data-[state=inactive]:hidden"><EventsTab /></TabsContent>
+            <TabsContent value="data" forceMount className="data-[state=inactive]:hidden"><DataTab /></TabsContent>
+            <TabsContent value="trash" forceMount className="data-[state=inactive]:hidden"><TrashTab /></TabsContent>
+            <TabsContent value="platform" forceMount className="data-[state=inactive]:hidden"><PlatformTab /></TabsContent>
           </Tabs>
         </main>
       </div>
@@ -1684,7 +1690,7 @@ function PlatformTab() {
 type PayoutsData = {
   gateway: { provider: string; label: string; feePercent: number | null } | null;
   shops: { id: string; name: string; slug: string; currency: string; usePlatformPayments: boolean; salesGross: number; fees: number; balance: number; pending: number; owed: number }[];
-  withdrawals: { id: string; shop: string; slug: string; amount: number; currency: string; status: string; details: { bankName?: string; accountNumber?: string; accountName?: string; mobileMoney?: string; note?: string } | null; adminNote: string | null; createdAt: string; processedAt: string | null }[];
+  withdrawals: { id: string; shop: string; slug: string; amount: number; currency: string; status: string; details: { type?: string; holderName?: string; bankName?: string; accountNumber?: string; accountName?: string; network?: string; phoneNumber?: string; mobileMoney?: string; note?: string } | null; adminNote: string | null; createdAt: string; processedAt: string | null }[];
 };
 
 function PayoutsTab() {
@@ -1799,8 +1805,16 @@ function PayoutsTab() {
             </div>
             {w.details && (
               <div className="mt-2.5 rounded-xl border bg-background px-3 py-2 text-xs">
-                {w.details.bankName && <p><span className="font-bold">Bank:</span> {w.details.bankName} · {w.details.accountNumber ?? ""} {w.details.accountName ? `(${w.details.accountName})` : ""}</p>}
-                {w.details.mobileMoney && <p><span className="font-bold">Mobile money:</span> {w.details.mobileMoney}</p>}
+                {w.details.type === "momo" ? (
+                  <p><span className="font-bold">Mobile money:</span> {[w.details.network, w.details.phoneNumber].filter(Boolean).join(" ")} {w.details.holderName ? `(${w.details.holderName})` : ""}</p>
+                ) : w.details.type === "bank" ? (
+                  <p><span className="font-bold">Bank:</span> {w.details.bankName} · {w.details.accountNumber ?? ""} {w.details.holderName ? `(${w.details.holderName})` : ""}</p>
+                ) : (
+                  <>
+                    {w.details.bankName && <p><span className="font-bold">Bank:</span> {w.details.bankName} · {w.details.accountNumber ?? ""} {w.details.accountName ? `(${w.details.accountName})` : ""}</p>}
+                    {w.details.mobileMoney && <p><span className="font-bold">Mobile money:</span> {w.details.mobileMoney}</p>}
+                  </>
+                )}
                 {w.details.note && <p className="mt-0.5 text-muted-foreground">{w.details.note}</p>}
               </div>
             )}

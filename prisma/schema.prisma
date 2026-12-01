@@ -105,6 +105,47 @@ model Shop {
   customers     Customer[]
   ledgerEntries LedgerEntry[]
   withdrawals   Withdrawal[]
+  payoutMethods PayoutMethod[]
+  shopGateways  ShopGateway[]
+}
+
+/// A saved payout destination for withdrawals — a shop keeps several bank
+/// accounts and/or mobile money wallets and picks one per withdrawal.
+/// Bank accounts move with the bank + account number + the name on the bank;
+/// mobile money wallets move with the network + phone number + the name the
+/// wallet is registered to.
+model PayoutMethod {
+  id            String   @id @default(cuid())
+  shopId        String
+  shop          Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  type          String   // "bank" | "momo"
+  holderName    String   // the name the account/wallet is registered to — money moves with it
+  bankName      String?  // bank: the bank itself (e.g. GCB Bank)
+  accountNumber String?  // bank: the account number (bank ID)
+  network       String?  // momo: the mobile network (MTN, Telecel, AirtelTigo…)
+  phoneNumber   String?  // momo: the wallet number
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([shopId])
+}
+
+/// The shop's OWN payment-gateway credentials, stored encrypted (vault-style) —
+/// the shop-facing counterpart of the admin GatewayConfig. A shop can connect
+/// several providers (Paystack, Stripe, Flutterwave…) and pick which one
+/// collects their customers' money; money goes straight to the shop.
+model ShopGateway {
+  id          String   @id @default(cuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  provider    String   // paystack | stripe | flutterwave
+  credentials String   @default("") // encrypted JSON per the provider's field schema
+  isActive    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([shopId, provider])
 }
 
 model Product {

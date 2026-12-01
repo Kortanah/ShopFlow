@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError } from "@/lib/auth";
 import { gatewayPreset } from "@/lib/gateways";
 import { getPlatformSettings } from "@/lib/platform-settings";
-import { resolvePaystackKeys } from "@/lib/pay";
+import { resolveCollectionGateway } from "@/lib/pay";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
   ]);
   if (!shop || !shop.published) return jsonError("Shop not found", 404);
 
-  const paystack = await resolvePaystackKeys(shop.id, shop.usePlatformPayments);
+  const gw = await resolveCollectionGateway(shop.id, shop.usePlatformPayments);
   const platformPayments = Boolean(shop.usePlatformPayments) && Boolean(active);
   return Response.json({
     shopName: shop.name,
@@ -28,9 +28,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
       payOnDelivery: shop.allowPayOnDelivery,
       payOnline: shop.allowPayOnline,
       kind: (platformPayments ? "platform" : "direct") as "platform" | "direct",
-      providerLabel: paystack ? "Paystack" : platformPayments ? active!.label || gatewayPreset("payment", active!.provider)?.label || active!.provider : null,
+      providerLabel: gw?.label ?? (platformPayments ? active!.label || gatewayPreset("payment", active!.provider)?.label || active!.provider : null),
       feePercent: active?.feePercent ?? null,
-      paystackAvailable: Boolean(paystack),
+      gatewayAvailable: Boolean(gw),
     },
   });
 }

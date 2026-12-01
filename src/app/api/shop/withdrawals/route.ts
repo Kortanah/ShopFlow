@@ -6,28 +6,47 @@ export const dynamic = "force-dynamic";
 
 /**
  * The shop calls for its money: a withdrawal request the platform reviews and
- * processes. The payout instructions snapshot with the request; the amount is
- * capped at the available balance. An admin marks it paid (a payout ledger
- * entry drops the balance) or rejects it (nothing moves).
+ * processes. The chosen payout method is snapshotted onto the request (the
+ * method list can change later — the request remembers what was asked for);
+ * the amount is capped at the available balance. An admin marks it paid (a
+ * payout ledger entry drops the balance) or rejects it (nothing moves).
  */
 export async function POST(req: Request) {
   const ctx = await requireShopContext();
   if (!ctx) return jsonError("Sign in first.", 401);
   const body = await req.json().catch(() => null);
   const amount = Math.round(Number(body?.amount ?? 0) * 100) / 100;
-  const details = {
-    bankName: String(body?.bankName ?? "").trim().slice(0, 120),
-    accountNumber: String(body?.accountNumber ?? "").trim().slice(0, 60),
-    accountName: String(body?.accountName ?? "").trim().slice(0, 120),
-    mobileMoney: String(body?.mobileMoney ?? "").trim().slice(0, 120),
-    note: String(body?.note ?? "").trim().slice(0, 300),
-  };
+  const note = String(body?.note ?? "").trim().slice(0, 300);
 
   const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { currency: true, usePlatformPayments: true } });
   if (!shop) return jsonError("Shop not found.", 404);
-  if (!shop.usePlatformPayments) return jsonError("Your shop collects payments with its own Paystack — money goes straight to you, so there's nothing to withdraw here.");
+  if (!shop.usePlatformPayments) return jsonError("Your shop collects payments with its own gateway keys — money goes straight to you, so there's nothing to withdraw here.");
   if (!amount || amount < 1) return jsonError("Enter the amount you want to withdraw.");
-  if (details.accountNumber.length < 4 && details.mobileMoney.length < 6) return jsonError("Add a bank account or mobile money number so we can send your money.");
+
+  // the money goes to a saved payout method — bank account or mobile money wallet
+  const method = await db.payoutMethod.findFirst({ where: { id: String(body?.payoutMethodId ?? ""), shopId: ctx.shop.id } });
+  if (!method) return jsonError("Pick a payout method so we know where to send the money.");
+  const details = method.type === "bank"
+    ? {
+        type: "bank",
+        holderName: method.holderName,
+        bankName: method.bankName ?? "",
+        accountNumber: method.accountNumber ?? "",
+        accountName: method.holderName, // legacy display key
+        mobileMoney: "",
+        note,
+      }
+    : {
+        type: "momo",
+        holderName: method.holderName,
+        bankName: "",
+        accountNumber: "",
+        accountName: method.holderName, // legacy display key
+        mobileMoney: [method.network, method.phoneNumber].filter(Boolean).join(" ") || method.phoneNumber || "",
+        network: method.network ?? "",
+        phoneNumber: method.phoneNumber ?? "",
+        note,
+      };
 
   // compute available the same way the earnings view does
   const [entries, withdrawals] = await Promise.all([
@@ -43,7 +62,7 @@ export async function POST(req: Request) {
     db.withdrawal.create({
       data: { shopId: ctx.shop.id, amount, currency: shop.currency, status: "pending", details: JSON.stringify(details) },
     }),
-    db.shop.update({ where: { id: ctx.shop.id }, data: { payoutDetails: JSON.stringify(details) } }),
+    db.payoutMethod.update({ where: { id: method.id }, data: { isDefault: true } }).then(() => db.payoutMethod.updateMany({ where: { shopId: ctx.shop.id, id: { not: method.id } }, data: { isDefault: false } })),
   ]);
 
   return Response.json({ ok: true, withdrawal: { id: withdrawal.id, amount: withdrawal.amount, currency: withdrawal.currency, status: withdrawal.status }, available });

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { formatMoney } from "@/lib/locale";
 import { decryptSecret } from "@/lib/crypto";
-import { resolvePaystackKeys } from "@/lib/pay";
+import { resolveCollectionGateway } from "@/lib/pay";
 import { callCustomLLM, presetById, type HistoryMessage, type Wire } from "@/lib/ai-providers";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -155,8 +155,8 @@ async function buildSystemPrompt(shopId: string, opts: { isTest: boolean }) {
   // What the shop actually accepts — the AI may only offer these ways to pay.
   const payOptions: string[] = [];
   if (shop.allowPayOnline) {
-    const paystack = await resolvePaystackKeys(shop.id, shop.usePlatformPayments);
-    if (paystack) payOptions.push("online card payment — point the customer to the mini-shop checkout to pay in the app");
+    const gateway = await resolveCollectionGateway(shop.id, shop.usePlatformPayments);
+    if (gateway) payOptions.push(`online payment (${gateway.label}) — point the customer to the mini-shop checkout to pay in the app`);
   }
   if (shop.allowPayOnDelivery) payOptions.push("payment on delivery (cash on arrival)");
   parts.push(

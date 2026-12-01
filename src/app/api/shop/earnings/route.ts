@@ -16,9 +16,10 @@ export async function GET() {
   const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { currency: true, payoutDetails: true, usePlatformPayments: true } });
   if (!shop) return jsonError("Shop not found.", 404);
 
-  const [entries, withdrawals] = await Promise.all([
+  const [entries, withdrawals, methods] = await Promise.all([
     db.ledgerEntry.findMany({ where: { shopId: ctx.shop.id }, orderBy: { createdAt: "desc" }, take: 30 }),
     db.withdrawal.findMany({ where: { shopId: ctx.shop.id }, orderBy: { createdAt: "desc" }, take: 15 }),
+    db.payoutMethod.findMany({ where: { shopId: ctx.shop.id }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),
   ]);
 
   const salesGross = entries.filter((e) => e.type === "sale").reduce((s, e) => s + e.amount, 0);
@@ -31,6 +32,10 @@ export async function GET() {
     currency: shop.currency,
     usePlatformPayments: shop.usePlatformPayments,
     payoutDetails: shop.payoutDetails ? JSON.parse(shop.payoutDetails) : null,
+    payoutMethods: methods.map((m) => ({
+      id: m.id, type: m.type, holderName: m.holderName, bankName: m.bankName, accountNumber: m.accountNumber,
+      network: m.network, phoneNumber: m.phoneNumber, isDefault: m.isDefault,
+    })),
     totals: { salesGross: Math.round(salesGross * 100) / 100, fees: Math.round(fees * 100) / 100, paidOut: Math.round(paidOut * 100) / 100, pending: Math.round(pending * 100) / 100, available },
     entries: entries.map((e) => ({ id: e.id, type: e.type, amount: e.amount, currency: e.currency, note: e.note, createdAt: e.createdAt })),
     withdrawals: withdrawals.map((w) => ({ id: w.id, amount: w.amount, currency: w.currency, status: w.status, adminNote: w.adminNote, createdAt: w.createdAt, processedAt: w.processedAt })),

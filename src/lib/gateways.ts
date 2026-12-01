@@ -144,6 +144,33 @@ export function gatewayPreset(kind: "sms" | "payment", id: string): GatewayPrese
   return GATEWAY_PRESETS[kind]?.find((p) => p.id === id) ?? null;
 }
 
+/**
+ * The payment gateways a SHOP can connect with its own keys — shown in the
+ * owner's Payments page as "ways customers can pay" rows (description on the
+ * left, toggle on the right). These are the providers the system can run
+ * end-to-end (hosted checkout + verification); more are on the way.
+ */
+export const SHOP_PAYMENT_GATEWAYS: GatewayPreset[] = [
+  {
+    id: "paystack",
+    label: "Paystack",
+    blurb: "Cards, bank transfer and mobile money across Africa — the quick pick for Ghana & Nigeria.",
+    fields: GATEWAY_PRESETS.payment.find((p) => p.id === "paystack")!.fields,
+  },
+  {
+    id: "stripe",
+    label: "Stripe",
+    blurb: "Cards and wallets worldwide — best for international customers and non-African currencies.",
+    fields: GATEWAY_PRESETS.payment.find((p) => p.id === "stripe")!.fields,
+  },
+  {
+    id: "flutterwave",
+    label: "Flutterwave",
+    blurb: "Pan-African collections — cards, USSD and mobile money in 30+ countries.",
+    fields: GATEWAY_PRESETS.payment.find((p) => p.id === "flutterwave")!.fields,
+  },
+];
+
 /** Every field name a given provider expects (used to validate + mask). */
 export function gatewayFields(kind: "sms" | "payment", id: string): GatewayField[] {
   return gatewayPreset(kind, id)?.fields ?? GATEWAY_PRESETS[kind][GATEWAY_PRESETS[kind].length - 1].fields;

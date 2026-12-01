@@ -1,15 +1,16 @@
 import { jsonError } from "@/lib/auth";
-import { resolvePaystackKeys, fulfillPaidOrder, orderByReference } from "@/lib/pay";
-import { verifyTransaction } from "@/lib/paystack";
+import { resolveCollectionGateway, fulfillPaidOrder, orderByReference } from "@/lib/pay";
+import { isCollectable, verifyCollection } from "@/lib/collectors";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
 
 /**
- * Customer came back from the Paystack page (?pay=<reference> on the mini
- * shop). We ask Paystack directly whether the charge went through and confirm
- * the order + ledger when it did. Works for both platform-collected and
- * shop-collected payments — we pick the same keyset that started them.
+ * Customer came back from the gateway's hosted page (?pay=<reference> on the
+ * mini shop). We ask the provider directly whether the charge went through and
+ * confirm the order + ledger when it did. Works for Paystack, Stripe and
+ * Flutterwave, platform-collected or shop-collected — the order remembers
+ * which provider and keyset started it, and we use exactly that one.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -19,22 +20,25 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   const order = await orderByReference(reference);
   if (!order || order.shop.slug !== slug) return jsonError("Payment not found.", 404);
 
-  const keys = await resolvePaystackKeys(order.shop.id, order.shop.usePlatformPayments);
-  if (!keys) return jsonError("No payment gateway is configured for this shop.", 409);
+  const [providerRaw, scopeRaw] = (order.paymentMethod ?? "").split(":");
+  if (!isCollectable(providerRaw)) return jsonError("No payment gateway is configured for this shop.", 409);
+  const scope = scopeRaw === "platform" ? "platform" : "shop";
+  const gw = await resolveCollectionGateway(order.shop.id, order.shop.usePlatformPayments, { provider: providerRaw, scope });
+  if (!gw) return jsonError("No payment gateway is configured for this shop.", 409);
 
-  const check = await verifyTransaction(keys.secretKey, reference);
+  const check = await verifyCollection(providerRaw, gw.creds, reference);
   if (!check.success) {
     return Response.json({ ok: true, paid: false, message: check.message, paymentStatus: order.paymentStatus });
   }
   // guard against a different amount sneaking through
   if (check.amountMinor !== null && check.amountMinor + 1 < Math.round(order.total * 100)) {
-    return jsonError("The amount Paystack confirmed doesn't match this order — contact the shop.", 409);
+    return jsonError("The amount the gateway confirmed doesn't match this order — contact the shop.", 409);
   }
   const result = await fulfillPaidOrder(order.id, check.paidAt ?? new Date());
   return Response.json({
     ok: true,
     paid: result.paid,
-    scope: keys.scope,
+    scope: gw.scope,
     paymentStatus: result.paid ? "paid" : order.paymentStatus,
     reference,
     total: order.total,

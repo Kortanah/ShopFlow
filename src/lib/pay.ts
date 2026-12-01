@@ -1,48 +1,82 @@
 import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { platformFee } from "@/lib/paystack";
+import { isCollectable, PROVIDER_LABEL, type CollectableProvider } from "@/lib/collectors";
 
 /**
- * Which Paystack secret charges this shop's customers?
- *  1. The shop opted into platform payments and the platform's active payment
- *     gateway is Paystack → platform-collected (ledger + withdrawals).
- *  2. Otherwise the shop's own saved Paystack secret → direct, money never
- *     touches the platform.
- *  null = no Paystack available — only payment on delivery can be offered.
+ * Which gateway secret charges this shop's customers, in priority order:
+ *  1. The shop opted into platform payments and the platform has an active
+ *     payment gateway → platform-collected (ledger + withdrawals).
+ *  2. The shop's own connected gateway (ShopGateway rows, encrypted vault) →
+ *     direct, money never touches the platform.
+ *  3. Legacy fallback: the shop's saved Paystack secret columns.
+ * null = no gateway available — only payment on delivery can be offered.
  */
-export async function resolvePaystackKeys(shopId: string, usePlatformPayments: boolean): Promise<{
+export type ResolvedGateway = {
   scope: "platform" | "shop";
-  secretKey: string;
-  publicKey: string;
+  provider: CollectableProvider;
+  label: string;
+  creds: Record<string, string>;
   feePercent: number;
-} | null> {
-  if (usePlatformPayments) {
+};
+
+async function credsFromVault(stored: string | null | undefined): Promise<Record<string, string> | null> {
+  const plain = await decryptSecret(stored || null);
+  if (!plain) return null;
+  try {
+    const creds = JSON.parse(plain) as Record<string, string>;
+    return creds.secretKey ? creds : null;
+  } catch {
+    return null; // corrupt vault row — treat as absent
+  }
+}
+
+export async function resolveCollectionGateway(
+  shopId: string,
+  usePlatformPayments: boolean,
+  pin?: { provider?: string; scope?: "platform" | "shop" },
+): Promise<ResolvedGateway | null> {
+  // 1. platform-collected
+  if (usePlatformPayments && pin?.scope !== "shop") {
     const active = await db.gatewayConfig.findFirst({ where: { kind: "payment", isActive: true } });
-    if (active?.provider === "paystack") {
-      const plain = await decryptSecret(active.credentials || null);
-      if (plain) {
-        try {
-          const creds = JSON.parse(plain) as Record<string, string>;
-          if (creds.secretKey) {
-            return {
-              scope: "platform",
-              secretKey: creds.secretKey,
-              publicKey: creds.publicKey ?? "",
-              feePercent: active.feePercent ?? 0,
-            };
-          }
-        } catch {
-          // corrupt vault row — fall through to the shop's own keys
-        }
+    if (active && isCollectable(active.provider) && (!pin?.provider || pin.provider === active.provider)) {
+      const creds = await credsFromVault(active.credentials);
+      if (creds) {
+        return {
+          scope: "platform",
+          provider: active.provider,
+          label: PROVIDER_LABEL[active.provider],
+          creds,
+          feePercent: active.feePercent ?? 0,
+        };
       }
     }
   }
 
-  const row = await db.shop.findUnique({ where: { id: shopId }, select: { paystackSecret: true, paystackPublic: true } });
-  const secret = await decryptSecret(row?.paystackSecret || null);
-  if (secret) {
-    return { scope: "shop", secretKey: secret, publicKey: row?.paystackPublic ?? "", feePercent: 0 };
+  if (pin?.scope !== "platform") {
+    // 2. the shop's own connected gateways, in catalog order (paystack first for legacy shops)
+    const rows = await db.shopGateway.findMany({ where: { shopId, isActive: true } });
+    const order = (p: string) => (pin?.provider === p ? -1 : p === "paystack" ? 0 : p === "stripe" ? 1 : 2);
+    rows.sort((a, b) => order(a.provider) - order(b.provider));
+    for (const row of rows) {
+      if (!isCollectable(row.provider)) continue;
+      if (pin?.provider && pin.provider !== row.provider) continue;
+      const creds = await credsFromVault(row.credentials);
+      if (creds) {
+        return { scope: "shop", provider: row.provider, label: PROVIDER_LABEL[row.provider], creds, feePercent: 0 };
+      }
+    }
+
+    // 3. legacy: the shop's own Paystack columns
+    const legacy = await db.shop.findUnique({ where: { id: shopId }, select: { paystackSecret: true, paystackPublic: true } });
+    if (legacy?.paystackSecret && (!pin?.provider || pin.provider === "paystack")) {
+      const secret = await decryptSecret(legacy.paystackSecret);
+      if (secret) {
+        return { scope: "shop", provider: "paystack", label: PROVIDER_LABEL.paystack, creds: { secretKey: secret, publicKey: legacy.paystackPublic ?? "" }, feePercent: 0 };
+      }
+    }
   }
+
   return null;
 }
 
@@ -60,9 +94,10 @@ export async function fulfillPaidOrder(orderId: string, paidAt: Date): Promise<{
       select: { id: true, shopId: true, total: true, paymentStatus: true, paymentMethod: true, paystackRef: true, shop: { select: { usePlatformPayments: true, currency: true } } },
     });
     if (!order) return { paid: false, scope: null };
-    if (order.paymentStatus === "paid") return { paid: true, scope: order.paymentMethod?.startsWith("paystack:platform") ? "platform" : "shop" };
+    if (order.paymentStatus === "paid") return { paid: true, scope: order.paymentMethod?.endsWith(":platform") ? "platform" : "shop" };
 
-    const platformCollected = order.paymentMethod === "paystack:platform";
+    const platformCollected = order.paymentMethod?.endsWith(":platform") ?? false;
+    const providerLabel = isCollectable(order.paymentMethod?.split(":")[0]) ? PROVIDER_LABEL[order.paymentMethod.split(":")[0] as CollectableProvider] : "Paystack";
     await tx.order.update({ where: { id: order.id }, data: { paymentStatus: "paid", paidAt } });
 
     if (platformCollected) {
@@ -70,7 +105,7 @@ export async function fulfillPaidOrder(orderId: string, paidAt: Date): Promise<{
       const fee = platformFee(order.total, active?.feePercent ?? null);
       await tx.ledgerEntry.createMany({
         data: [
-          { shopId: order.shopId, orderId: order.id, type: "sale", amount: order.total, currency: order.shop.currency, note: `Order ${order.id.slice(-6).toUpperCase()} paid via Paystack` },
+          { shopId: order.shopId, orderId: order.id, type: "sale", amount: order.total, currency: order.shop.currency, note: `Order ${order.id.slice(-6).toUpperCase()} paid via ${providerLabel}` },
           ...(fee > 0 ? [{ shopId: order.shopId, orderId: order.id, type: "fee", amount: -fee, currency: order.shop.currency, note: `Platform fee ${active?.feePercent}%` }] : []),
         ],
       });
@@ -79,7 +114,7 @@ export async function fulfillPaidOrder(orderId: string, paidAt: Date): Promise<{
   });
 }
 
-/** Find a pay-now order by its Paystack reference. */
+/** Find a pay-now order by its gateway reference (works for every provider). */
 export async function orderByReference(reference: string) {
   return db.order.findFirst({
     where: { paystackRef: reference, deletedAt: null },
