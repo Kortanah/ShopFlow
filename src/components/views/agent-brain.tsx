@@ -233,7 +233,7 @@ export function AgentBrainView() {
 
           <div className="flex items-center justify-between rounded-2xl border-2 bg-card px-5 py-4 shadow-chunky">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Sparkles className="size-3.5 text-marigold" /> Runs on our built-in AI agent — no setup, no keys, always on.
+              <Sparkles className="size-3.5 text-marigold" /> Runs on the shop's AI agent — replies to customers automatically, around the clock.
             </p>
             <Button className="gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={saving}>
               {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save brain

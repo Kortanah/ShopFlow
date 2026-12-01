@@ -6,8 +6,9 @@
  *  - anthropic POST {base}/v1/messages             (Anthropic Claude and Claude-compatible gateways)
  *  - gemini    POST {base}/models/{model}:generateContent (Google Gemini)
  *
- * "Custom" providers are the user's own server (local machine or VPS) — pick a
- * wire format, give the base URL and API key, done.
+ * Every provider is the same shape: preset base URL + model list, paste an API
+ * key. "Custom" is the user's own server (local machine or VPS) — pick a wire
+ * format, give the base URL and API key, done.
  */
 
 export type Wire = "openai" | "anthropic" | "gemini";
@@ -15,8 +16,7 @@ export type Wire = "openai" | "anthropic" | "gemini";
 export type ProviderPreset = {
   id: string;
   label: string;
-  /** null = the built-in ShopFlow runtime (no external provider). */
-  wire: Wire | null;
+  wire: Wire;
   baseUrl: string;
   models: string[];
   keyHint: string;
@@ -26,12 +26,12 @@ export type ProviderPreset = {
 
 export const AI_PRESETS: ProviderPreset[] = [
   {
-    id: "built-in",
-    label: "Built-in (ShopFlow runtime)",
-    wire: null,
-    baseUrl: "",
+    id: "zai",
+    label: "Z.ai (GLM)",
+    wire: "openai",
+    baseUrl: "https://api.z.ai/api/paas/v4",
     models: ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash"],
-    keyHint: "No key needed — the platform runtime handles it.",
+    keyHint: "z.ai model console → API keys",
   },
   {
     id: "openai",
@@ -92,7 +92,7 @@ export const AI_PRESETS: ProviderPreset[] = [
   },
   {
     id: "custom",
-    label: "Custom provider (my own server)",
+    label: "Custom provider",
     wire: "openai",
     baseUrl: "",
     models: [],
@@ -113,8 +113,6 @@ export type ModelListResult = { ok: true; models: string[] } | { ok: false; erro
  *  - openai:    GET {base}/models            → data[].id
  *  - anthropic: GET {base}/v1/models         → data[].id
  *  - gemini:    GET {base}/models            → models[].name ("models/x" → "x")
- * The "built-in" runtime has no external catalog — its static preset list is
- * the source of truth, returned as-is.
  */
 export async function listProviderModels(opts: {
   provider: string;
@@ -123,9 +121,7 @@ export async function listProviderModels(opts: {
   apiKey?: string;
 }): Promise<ModelListResult> {
   const preset = AI_PRESETS.find((p) => p.id === opts.provider);
-  if (opts.provider === "built-in" || !preset || preset.wire === null) {
-    return { ok: true, models: preset?.models ?? AI_PRESETS[0].models };
-  }
+  if (!preset) return { ok: false, error: "Unknown provider — pick one from the list." };
   const wire = (opts.wire ?? preset.wire) as Wire;
   const base = (opts.baseUrl?.trim() || preset.baseUrl).replace(/\/+$/, "");
   if (!base) return { ok: false, error: "No base URL configured for this provider." };

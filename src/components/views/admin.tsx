@@ -18,7 +18,7 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle, Banknote } from "lucide-react";
+  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Search, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle, Banknote } from "lucide-react";
 import { AI_PRESETS } from "@/lib/ai-providers";
 import { GATEWAY_PRESETS } from "@/lib/gateways";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -50,7 +50,6 @@ type AdminShop = {
   _count: { products: number; conversations: number; orders: number };
 };
 
-const MODEL_PRESETS = ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash", "glm-4-32b-0414-128k"];
 
 /** Admin sections — rendered as a side nav (desktop) / slide-in menu (mobile). */
 const ADMIN_TABS = [
@@ -277,6 +276,35 @@ function OverviewTab({ data }: { data: Overview }) {
   );
 }
 
+/** Text filter shared by the admin tables — one search box, client-side matching. */
+function TableFilter({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
+  return (
+    <label className="relative block w-full max-w-xs">
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} className="h-9 pl-9" />
+    </label>
+  );
+}
+
+/** Status chips shared by the admin tables — "all" plus one chip per value. */
+function ChipFilter({ options, value, onChange, label }: { options: string[]; value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {["all", ...options].map((o) => (
+        <button
+          key={o}
+          onClick={() => onChange(o)}
+          className={`rounded-full border px-3 py-1 text-xs font-semibold capitalize transition-colors ${
+            value === o ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {o === "all" ? "All" : o.replace("_", " ")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function UsersTab() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [q, setQ] = useState("");
@@ -379,6 +407,7 @@ function UsersTab() {
 function ShopsTab() {
   const [shops, setShops] = useState<AdminShop[] | null>(null);
   const [renaming, setRenaming] = useState<AdminShop | null>(null);
+  const [q, setQ] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -414,8 +443,14 @@ function ShopsTab() {
     }
   }
 
+  const f = q.trim().toLowerCase();
+  const shopRows = (shops ?? []).filter((s) => !f || [s.name, s.slug, ...s.members.map((m) => m.user.email)].join(" ").toLowerCase().includes(f));
+
   return (
     <div className="rounded-3xl border-2 bg-card shadow-chunky">
+      <div className="border-b p-4">
+        <TableFilter value={q} onChange={setQ} placeholder="Filter by shop, web address or owner…" label="Filter shops" />
+      </div>
       <div className="overflow-x-auto">
       <Table>
         <TableHeader>
@@ -430,7 +465,7 @@ function ShopsTab() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {(shops ?? []).map((s) => (
+          {shopRows.map((s) => (
             <TableRow key={s.id}>
               <TableCell className="pl-3 sm:pl-5">
                 <p className="text-sm font-semibold">{s.name}</p>
@@ -460,8 +495,8 @@ function ShopsTab() {
               </TableCell>
             </TableRow>
           ))}
-          {shops !== null && shops.length === 0 && (
-            <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No shops yet.</TableCell></TableRow>
+          {shops !== null && shopRows.length === 0 && (
+            <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">{f ? "No shops match the filter." : "No shops yet."}</TableCell></TableRow>
           )}
         </TableBody>
       </Table>
@@ -569,13 +604,12 @@ function RenameSlugDialog({ shop, onClose, onSaved }: { shop: AdminShop; onClose
 }
 
 function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
-  const [provider, setProvider] = useState(ai.provider || "built-in");
+  const initialProvider = AI_PRESETS.some((p) => p.id === ai.provider) ? ai.provider : "zai";
+  const [provider, setProvider] = useState(initialProvider);
   const [wire, setWire] = useState<string>(ai.wire ?? "openai");
-  const [baseUrl, setBaseUrl] = useState(ai.baseUrl);
+  const [baseUrl, setBaseUrl] = useState(ai.baseUrl || (AI_PRESETS.find((p) => p.id === initialProvider)?.baseUrl ?? ""));
   const [model, setModel] = useState(ai.model);
   const [apiKey, setApiKey] = useState("");
-  const [models, setModels] = useState<string[]>(ai.allowedModels);
-  const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -585,7 +619,6 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
   const [confirmSave, setConfirmSave] = useState(false);
 
   const preset = AI_PRESETS.find((p) => p.id === provider) ?? AI_PRESETS[0];
-  const isBuiltIn = provider === "built-in";
 
   function pickProvider(id: string) {
     setProvider(id);
@@ -628,9 +661,7 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
     setTestResult(null);
     try {
       await api.put("/api/admin/settings", {
-        ai: isBuiltIn
-          ? { provider, model, allowedModels: models }
-          : { provider, wire, baseUrl, model, apiKey: apiKey || undefined },
+        ai: { provider, wire, baseUrl, model, apiKey: apiKey || undefined },
       });
       setApiKey("");
       toast.success("AI provider saved — every new agent reply uses it");
@@ -649,7 +680,7 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
     try {
       const r = await api.post<{ ok: boolean; reply?: string; error?: string; provider: string; model: string; ms: number }>(
         "/api/admin/ai-test",
-        isBuiltIn ? { provider: "built-in", model } : { provider, wire, baseUrl, model, apiKey: apiKey || undefined }
+        { provider, wire, baseUrl, model, apiKey: apiKey || undefined }
       );
       if (r.ok) setTestResult({ ok: true, message: `${r.provider} · ${r.model} · ${r.ms}ms — “${(r.reply ?? "").slice(0, 140)}”` });
       else setTestResult({ ok: false, message: r.error ?? "The provider did not answer." });
@@ -658,13 +689,6 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
     } finally {
       setTesting(false);
     }
-  }
-
-  function addCustom() {
-    const m = custom.trim();
-    if (!m || models.includes(m)) return;
-    setModels((ms) => [...ms, m]);
-    setCustom("");
   }
 
   return (
@@ -693,128 +717,80 @@ function AiTab({ ai, onSaved }: { ai: AdminAiConfig; onSaved: () => void }) {
             </button>
           ))}
         </div>
-        {!isBuiltIn && <p className="text-xs text-muted-foreground">API key: {preset.keyHint}</p>}
+        <p className="text-xs text-muted-foreground">API key: {preset.keyHint}</p>
       </div>
 
-      {isBuiltIn ? (
-        <>
-          <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Allowed models (owner-selectable)</p>
-            <div className="flex flex-wrap gap-2">
-              {models.map((m) => (
-                <Badge key={m} variant="outline" className={`gap-1.5 rounded-full px-3 py-1.5 font-mono text-xs ${m === model ? "border-transparent bg-canopy text-canopy-foreground" : "bg-background"}`}>
-                  {m}
-                  {m === model && <span className="text-[10px] font-bold uppercase">default</span>}
-                  <button
-                    onClick={() => setModels((ms) => ms.filter((x) => x !== m))}
-                    aria-label={`Remove ${m}`}
-                    className="rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <Input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Add a model id…" className="max-w-xs font-mono" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCustom())} />
-              <Button variant="outline" className="gap-1.5 bg-card" onClick={addCustom}>
-                <Plus className="size-3.5" /> Add
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">Common presets: {MODEL_PRESETS.join(" · ")}</p>
-          </div>
+      <div className="space-y-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Wire format (how messages are sent)</p>
+        <div className="flex flex-wrap gap-2">
+          {(["openai", "anthropic", "gemini"] as const).map((w) => (
+            <button
+              key={w}
+              onClick={() => setWire(w)}
+              className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
+                w === wire ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
+              }`}
+            >
+              {w === "openai" ? "OpenAI-compatible" : w === "anthropic" ? "Anthropic (Claude)" : "Google Gemini"}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {wire === "openai" && "POST {base}/chat/completions — works for Z.ai, OpenAI, DeepSeek, Groq, OpenRouter, Ollama, vLLM, LM Studio…"}
+          {wire === "anthropic" && "POST {base}/v1/messages — Claude and Claude-compatible gateways."}
+          {wire === "gemini" && "POST {base}/models/{model}:generateContent — Google Gemini API."}
+        </p>
+      </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Default model</p>
-            <div className="flex flex-wrap gap-2">
-              {models.map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setModel(m)}
-                  className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
-                    m === model ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
-                  }`}
-                >
+      <div className="space-y-3.5">
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold">Base URL *</label>
+          <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1 or http://localhost:11434/v1" className="font-mono text-xs" />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold">Model name *</label>
+          <div className="flex gap-2">
+            <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o-mini / llama3.2 / glm-4.6" className="min-w-0 flex-1 font-mono text-xs" />
+            <Button type="button" variant="outline" className="shrink-0 gap-1.5 bg-card" onClick={fetchModels} disabled={fetching || (!baseUrl.trim() && !preset.baseUrl)}>
+              {fetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              Fetch available models
+            </Button>
+          </div>
+          {(fetched ?? preset.models).length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {(fetched ?? preset.models).map((m) => (
+                <button key={m} onClick={() => setModel(m)} className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${m === model ? "border-canopy bg-canopy/10 text-canopy" : "bg-background hover:bg-muted"}`}>
                   {m}
                 </button>
               ))}
             </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Wire format (how messages are sent)</p>
-            <div className="flex flex-wrap gap-2">
-              {(["openai", "anthropic", "gemini"] as const).map((w) => (
-                <button
-                  key={w}
-                  onClick={() => setWire(w)}
-                  className={`rounded-full border px-3.5 py-1.5 font-mono text-xs transition-colors ${
-                    w === wire ? "border-canopy bg-canopy text-canopy-foreground" : "bg-background hover:bg-muted"
-                  }`}
-                >
-                  {w === "openai" ? "OpenAI-compatible" : w === "anthropic" ? "Anthropic (Claude)" : "Google Gemini"}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {wire === "openai" && "POST {base}/chat/completions — works for OpenAI, DeepSeek, Groq, OpenRouter, Ollama, vLLM, LM Studio…"}
-              {wire === "anthropic" && "POST {base}/v1/messages — Claude and Claude-compatible gateways."}
-              {wire === "gemini" && "POST {base}/models/{model}:generateContent — Google Gemini API."}
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            {fetched
+              ? `Live list from ${preset.label} — ${fetched.length} models. Or type any other id your server exposes.`
+              : "Type the model id, or fetch the live list — uses the key you just typed, or the one already stored."}
+          </p>
+          {fetchMsg && (
+            <p role="status" className={`rounded-xl border px-3 py-2 text-xs font-medium ${fetchMsg.ok ? "border-canopy/30 bg-canopy/10 text-canopy" : "border-destructive/30 bg-destructive/10 text-destructive"}`}>
+              {fetchMsg.text}
             </p>
-          </div>
-
-          <div className="space-y-3.5">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Base URL *</label>
-              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1 or http://localhost:11434/v1" className="font-mono text-xs" />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold">Model name *</label>
-              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o-mini / llama3.2 / claude-sonnet-4-5" className="font-mono text-xs" />
-              {(fetched ?? preset.models).length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {(fetched ?? preset.models).map((m) => (
-                    <button key={m} onClick={() => setModel(m)} className={`rounded-full border px-2.5 py-1 font-mono text-[11px] ${m === model ? "border-canopy bg-canopy/10 text-canopy" : "bg-background hover:bg-muted"}`}>
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <p className="text-[11px] text-muted-foreground">
-                {fetched ? `Live list from ${preset.label} — ${fetched.length} models. Or type any other id your server exposes.` : "Type the model id, or fetch the live list with the button below."}
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold">API key {preset.keyOptional ? "(optional)" : "*"}</label>
-              <Input
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                type="password"
-                autoComplete="off"
-                placeholder={ai.apiKeySet ? `Stored ${ai.apiKeyMask ?? "••••"} — paste a new key to replace` : "Paste the provider's API key"}
-              />
-              <p className="text-[11px] text-muted-foreground">Stored encrypted in the vault — never shown again, never sent to the browser.</p>
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <Button type="button" variant="outline" size="sm" className="gap-1.5 bg-card" onClick={fetchModels} disabled={fetching || (!baseUrl.trim() && !preset.baseUrl)}>
-                  {fetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-                  Fetch available models
-                </Button>
-                <p className="text-[11px] text-muted-foreground">Uses the key you just typed, or the one already stored.</p>
-              </div>
-              {fetchMsg && (
-                <p role="status" className={`rounded-xl border px-3 py-2 text-xs font-medium ${fetchMsg.ok ? "border-canopy/30 bg-canopy/10 text-canopy" : "border-destructive/30 bg-destructive/10 text-destructive"}`}>
-                  {fetchMsg.text}
-                </p>
-              )}
-            </div>
-          </div>
-        </>
-      )}
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold">API key {preset.keyOptional ? "(optional)" : "*"}</label>
+          <Input
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            type="password"
+            autoComplete="off"
+            placeholder={ai.apiKeySet ? `Stored ${ai.apiKeyMask ?? "••••"} — paste a new key to replace` : "Paste the provider's API key"}
+          />
+          <p className="text-[11px] text-muted-foreground">Stored encrypted in the vault — never shown again, never sent to the browser.</p>
+        </div>
+      </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={busy || (!isBuiltIn && (!baseUrl.trim() || !model.trim())) || (isBuiltIn && models.length === 0)}>
+        <Button className="bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setConfirmSave(true)} disabled={busy || !baseUrl.trim() || !model.trim()}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : "Save AI provider"}
         </Button>
         <Button variant="outline" className="gap-2 bg-card" onClick={runTest} disabled={testing}>
@@ -965,6 +941,8 @@ function EventsTab() {
     events: { id: string; channel: string; providerMessageId: string; status: string; error: string | null; receivedAt: string; shop: { name: string; slug: string } | null }[];
     outbound: { id: string; provider: string; state: string; body: string; createdAt: string; shop: { name: string; slug: string } | null }[];
   } | null>(null);
+  const [qW, setQW] = useState("");
+  const [qO, setQO] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -981,12 +959,20 @@ function EventsTab() {
     return () => clearInterval(t);
   }, [load]);
 
+  const fW = qW.trim().toLowerCase();
+  const fO = qO.trim().toLowerCase();
+  const webhookRows = (data?.events ?? []).filter((e) => !fW || [e.status, e.channel, e.shop?.name ?? "", e.providerMessageId, e.error ?? ""].join(" ").toLowerCase().includes(fW));
+  const outboundRows = (data?.outbound ?? []).filter((o) => !fO || [o.state, o.provider, o.shop?.name ?? "", o.body].join(" ").toLowerCase().includes(fO));
+
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="min-w-0 rounded-3xl border-2 bg-card p-5 shadow-chunky">
         <p className="mb-3 font-heading font-bold">Webhook events (all channels)</p>
+        <div className="mb-3">
+          <TableFilter value={qW} onChange={setQW} placeholder="Filter by shop, channel or status…" label="Filter webhook events" />
+        </div>
         <div className="thin-scroll max-h-96 space-y-1.5 overflow-y-auto">
-          {(data?.events ?? []).map((e) => (
+          {webhookRows.map((e) => (
             <div key={e.id} className="rounded-xl border bg-background px-3 py-2 text-xs">
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${e.status === "processed" ? "border-transparent bg-canopy text-canopy-foreground" : e.status === "failed" ? "border-transparent bg-destructive text-white" : ""}`}>
@@ -999,13 +985,16 @@ function EventsTab() {
               <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">{e.providerMessageId}{e.error ? ` · ${e.error}` : ""}</p>
             </div>
           ))}
-          {data !== null && data.events.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No webhook events yet.</p>}
+          {data !== null && webhookRows.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{fW ? "Nothing matches the filter." : "No webhook events yet."}</p>}
         </div>
       </div>
       <div className="min-w-0 rounded-3xl border-2 bg-card p-5 shadow-chunky">
         <p className="mb-3 font-heading font-bold">Outbound deliveries</p>
+        <div className="mb-3">
+          <TableFilter value={qO} onChange={setQO} placeholder="Filter by shop, provider or text…" label="Filter outbound deliveries" />
+        </div>
         <div className="thin-scroll max-h-96 space-y-1.5 overflow-y-auto">
-          {(data?.outbound ?? []).map((o) => (
+          {outboundRows.map((o) => (
             <div key={o.id} className="rounded-xl border bg-background px-3 py-2 text-xs">
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${o.state === "read" ? "border-transparent bg-canopy text-canopy-foreground" : o.state === "failed" ? "border-transparent bg-destructive text-white" : ""}`}>
@@ -1018,7 +1007,7 @@ function EventsTab() {
               <p className="mt-1 truncate">{o.body}</p>
             </div>
           ))}
-          {data !== null && data.outbound.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No outbound messages yet.</p>}
+          {data !== null && outboundRows.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{fO ? "Nothing matches the filter." : "No outbound messages yet."}</p>}
         </div>
       </div>
     </div>
@@ -1036,6 +1025,12 @@ function DataTab() {
   const [data, setData] = useState<{ products: AdminProduct[]; orders: AdminOrder[]; conversations: AdminConversation[] } | null>(null);
   const [edits, setEdits] = useState<Record<string, { price: string; stock: string }>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [qP, setQP] = useState("");
+  const [qO, setQO] = useState("");
+  const [qC, setQC] = useState("");
+  const [productStatus, setProductStatus] = useState("all");
+  const [orderStatus, setOrderChip] = useState("all");
+  const [convStatus, setConvStatus] = useState("all");
 
   const load = useCallback(async () => {
     try {
@@ -1092,11 +1087,23 @@ function DataTab() {
 
   if (!data) return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
 
+  const fP = qP.trim().toLowerCase();
+  const fO = qO.trim().toLowerCase();
+  const fC = qC.trim().toLowerCase();
+  const productRows = data.products.filter((p) => (productStatus === "all" || (productStatus === "active") === p.active) && (!fP || [p.name, p.shop.name].join(" ").toLowerCase().includes(fP)));
+  const orderRows = data.orders.filter((o) => (orderStatus === "all" || o.status === orderStatus) && (!fO || [o.customerName, o.shop.name, o.source].join(" ").toLowerCase().includes(fO)));
+  const convRows = data.conversations.filter((c) => (convStatus === "all" || c.status === convStatus) && (!fC || [c.customerName, c.customerPhone, c.shop.name, c.channel].join(" ").toLowerCase().includes(fC)));
+  const convStatuses = [...new Set(data.conversations.map((c) => c.status))];
+
   return (
     <div className="space-y-5">
       {/* Products */}
       <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
         <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Products — every shop ({data.products.length})</p>
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+          <TableFilter value={qP} onChange={setQP} placeholder="Filter by product or shop…" label="Filter products" />
+          <ChipFilter options={["active", "inactive"]} value={productStatus} onChange={setProductStatus} label="Filter products by status" />
+        </div>
         <div className="thin-scroll max-h-96 overflow-auto">
           <Table>
             <TableHeader>
@@ -1110,7 +1117,7 @@ function DataTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.products.map((p) => (
+              {productRows.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="max-w-40 truncate font-medium">{p.name}</TableCell>
                   <TableCell className="text-muted-foreground">{p.shop.name}</TableCell>
@@ -1142,8 +1149,8 @@ function DataTab() {
                   </TableCell>
                 </TableRow>
               ))}
-              {data.products.length === 0 && (
-                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No products yet.</TableCell></TableRow>
+              {productRows.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">{fP || productStatus !== "all" ? "Nothing matches the filter." : "No products yet."}</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -1153,6 +1160,10 @@ function DataTab() {
       {/* Orders */}
       <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
         <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Orders — every shop ({data.orders.length})</p>
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+          <TableFilter value={qO} onChange={setQO} placeholder="Filter by customer, shop or source…" label="Filter orders" />
+          <ChipFilter options={[...ORDER_STATUSES]} value={orderStatus} onChange={setOrderChip} label="Filter orders by status" />
+        </div>
         <div className="thin-scroll max-h-96 overflow-auto">
           <Table>
             <TableHeader>
@@ -1165,7 +1176,7 @@ function DataTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.orders.map((o) => (
+              {orderRows.map((o) => (
                 <TableRow key={o.id}>
                   <TableCell className="font-medium">{o.customerName}</TableCell>
                   <TableCell className="text-muted-foreground">{o.shop.name}</TableCell>
@@ -1184,8 +1195,8 @@ function DataTab() {
                   </TableCell>
                 </TableRow>
               ))}
-              {data.orders.length === 0 && (
-                <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">No orders yet.</TableCell></TableRow>
+              {orderRows.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">{fO || orderStatus !== "all" ? "Nothing matches the filter." : "No orders yet."}</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -1195,6 +1206,10 @@ function DataTab() {
       {/* Conversations */}
       <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
         <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Conversations — every shop ({data.conversations.length})</p>
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+          <TableFilter value={qC} onChange={setQC} placeholder="Filter by customer, phone or shop…" label="Filter conversations" />
+          <ChipFilter options={convStatuses} value={convStatus} onChange={setConvStatus} label="Filter conversations by status" />
+        </div>
         <div className="thin-scroll max-h-96 overflow-auto">
           <Table>
             <TableHeader>
@@ -1207,7 +1222,7 @@ function DataTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.conversations.map((c) => (
+              {convRows.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">
                     {c.customerName}
@@ -1223,8 +1238,8 @@ function DataTab() {
                   <TableCell className="text-muted-foreground">{timeAgo(c.lastMessageAt)}</TableCell>
                 </TableRow>
               ))}
-              {data.conversations.length === 0 && (
-                <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">No conversations yet.</TableCell></TableRow>
+              {convRows.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">{fC || convStatus !== "all" ? "Nothing matches the filter." : "No conversations yet."}</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -1518,6 +1533,7 @@ const TRASH_MODEL_LABEL: Record<string, string> = {
 function TrashTab() {
   const [groups, setGroups] = useState<TrashGroup[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [q, setQ] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -1564,6 +1580,9 @@ function TrashTab() {
 
   if (groups === null) return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
 
+  const f = q.trim().toLowerCase();
+  const visibleGroups = f ? groups.map((g) => ({ ...g, rows: g.rows.filter((r) => [r.label, r.detail ?? ""].join(" ").toLowerCase().includes(f)) })).filter((g) => g.rows.length > 0) : groups;
+
   return (
     <div className="space-y-5">
       <div className="rounded-3xl border-2 bg-card p-5 shadow-chunky">
@@ -1572,6 +1591,9 @@ function TrashTab() {
           Nothing is ever destroyed outright — every deletion in the app (by a user or an admin) lands here first.
           Restore puts it back into the app; purge removes it permanently.
         </p>
+        <div className="mt-3">
+          <TableFilter value={q} onChange={setQ} placeholder="Filter the trash…" label="Filter trash" />
+        </div>
       </div>
 
       {groups.length === 0 && (
@@ -1581,7 +1603,13 @@ function TrashTab() {
         </div>
       )}
 
-      {groups.map((g) => (
+      {groups.length > 0 && visibleGroups.length === 0 && (
+        <div className="rounded-3xl border-2 border-dashed py-12 text-center">
+          <p className="text-sm text-muted-foreground">Nothing matches the filter.</p>
+        </div>
+      )}
+
+      {visibleGroups.map((g) => (
         <div key={g.model} className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
           <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">{TRASH_MODEL_LABEL[g.model] ?? g.model} ({g.rows.length})</p>
           <div className="divide-y">
@@ -1700,6 +1728,7 @@ type PayoutsData = {
 function PayoutsTab() {
   const [data, setData] = useState<PayoutsData | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [q, setQ] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -1730,6 +1759,8 @@ function PayoutsTab() {
 
   const pending = data.withdrawals.filter((w) => w.status === "pending");
   const processed = data.withdrawals.filter((w) => w.status !== "pending");
+  const f = q.trim().toLowerCase();
+  const balanceRows = data.shops.filter((s) => (s.salesGross > 0 || s.pending > 0 || s.usePlatformPayments) && (!f || [s.name, s.usePlatformPayments ? "platform payments" : "own paystack"].join(" ").toLowerCase().includes(f)));
   const collected = data.shops.reduce((sum, s) => sum + s.salesGross, 0);
   const owedTotal = data.shops.reduce((sum, s) => sum + s.owed, 0);
 
@@ -1759,6 +1790,9 @@ function PayoutsTab() {
       </div>
 
       {/* Per-shop balances */}
+      <div className="flex flex-wrap items-center gap-2">
+        <TableFilter value={q} onChange={setQ} placeholder="Filter by shop or payment mode…" label="Filter shop balances" />
+      </div>
       <div className="overflow-x-auto rounded-3xl border-2 bg-card shadow-chunky">
         <Table>
           <TableHeader>
@@ -1771,7 +1805,7 @@ function PayoutsTab() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.shops.filter((s) => s.salesGross > 0 || s.pending > 0 || s.usePlatformPayments).map((s) => (
+            {balanceRows.map((s) => (
               <TableRow key={s.id}>
                 <TableCell>
                   <p className="font-bold">{s.name}</p>

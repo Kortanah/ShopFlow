@@ -20,38 +20,16 @@ export async function POST(req: Request) {
   const prompt = String(body?.prompt ?? "Reply with exactly: ShopFlow AI connection works.").slice(0, 500);
 
   const saved = await getAiSettings();
-  const provider = String(body?.provider ?? saved.provider ?? "built-in").trim() || "built-in";
-  const model = String(body?.model ?? (saved.provider === provider ? saved.model : "") ?? "").trim();
+  const provider = String(body?.provider ?? saved.provider ?? "zai").trim() || "zai";
+  const preset = presetById(provider);
+  const sameProvider = saved.provider === provider;
+  const model = String(body?.model ?? (sameProvider ? saved.model : "") ?? "").trim() || preset.models[0] || "";
   const started = Date.now();
 
   try {
-    if (provider === "built-in") {
-      try {
-        const { default: ZAI } = await import("z-ai-web-dev-sdk");
-        const zai = await ZAI.create();
-        const completion = await zai.chat.completions.create({
-          model: model || (saved.provider === "built-in" ? saved.model : "glm-4.6"),
-          messages: [
-            { role: "assistant", content: "You are a connectivity probe for the ShopFlow platform. Answer briefly." },
-            { role: "user", content: prompt },
-          ],
-          thinking: { type: "disabled" },
-        });
-        const reply = completion.choices[0]?.message?.content ?? "";
-        return Response.json({ ok: true, provider: "built-in", model: model || saved.model, ms: Date.now() - started, reply });
-      } catch (e) {
-        const raw = e instanceof Error ? e.message : String(e);
-        const friendly = /config|fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|network/i.test(raw)
-          ? "The built-in ShopFlow runtime isn't available on this server — pick a provider below and save your own keys instead."
-          : raw;
-        return Response.json({ ok: false, provider: "built-in", model, error: friendly }, { status: 502 });
-      }
+    if (preset.id !== provider) {
+      return Response.json({ ok: false, provider, model, error: "Unknown AI provider." }, { status: 502 });
     }
-
-    // ── custom provider: request fields first, then the saved config, then the preset ──
-    const preset = presetById(provider);
-    if (preset.id !== provider) return Response.json({ ok: false, provider, model, error: "Unknown AI provider." }, { status: 502 });
-    const sameProvider = saved.provider === provider;
 
     const wireRaw = String(body?.wire ?? "").trim();
     const wire = (["openai", "anthropic", "gemini"].includes(wireRaw) ? wireRaw : sameProvider && saved.wire ? saved.wire : preset.wire) as Wire;

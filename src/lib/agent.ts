@@ -54,9 +54,9 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
 // ── AI model resolution (admin-controlled) ──────────────────────────────────
 
 /**
- * Platform AI configuration. provider "built-in" uses the ShopFlow runtime;
- * anything else routes through the provider system (see lib/ai-providers):
- * pick a well-known provider or a custom server, wire format, base URL + key.
+ * Platform AI configuration — every provider (including Z.ai) routes through
+ * the provider system (see lib/ai-providers): preset or custom server, wire
+ * format, base URL + key.
  */
 export type AiSettings = {
   provider: string;
@@ -67,11 +67,11 @@ export type AiSettings = {
 };
 
 export const FALLBACK_AI_SETTINGS: AiSettings = {
-  provider: "built-in",
-  wire: null,
-  baseUrl: "",
+  provider: "zai",
+  wire: "openai",
+  baseUrl: "https://api.z.ai/api/paas/v4",
   model: "glm-4.6",
-  allowedModels: ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash", "glm-4-32b-0414-128k"],
+  allowedModels: ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4.5-flash"],
 };
 
 export async function getAiSettings(): Promise<AiSettings> {
@@ -79,33 +79,24 @@ export async function getAiSettings(): Promise<AiSettings> {
   if (!row) return FALLBACK_AI_SETTINGS;
   try {
     const parsed = JSON.parse(row.value) as Partial<AiSettings> & { defaultModel?: string };
-    if (parsed.provider && parsed.provider !== "built-in") {
-      const preset = presetById(parsed.provider);
-      return {
-        provider: parsed.provider,
-        wire: (parsed.wire ?? preset.wire) as Wire | null,
-        baseUrl: (parsed.baseUrl ?? preset.baseUrl).trim(),
-        model: (parsed.model ?? parsed.defaultModel ?? preset.models[0] ?? "").trim(),
-        allowedModels: Array.isArray(parsed.allowedModels) && parsed.allowedModels.length ? parsed.allowedModels : preset.models,
-      };
-    }
+    // rows saved before the dedicated runtime was removed carry provider "built-in" — map them to the Z.ai preset
+    const provider = parsed.provider && parsed.provider !== "built-in" ? parsed.provider : "zai";
+    const preset = presetById(provider);
+    if (preset.id !== provider) return FALLBACK_AI_SETTINGS;
     return {
-      provider: "built-in",
-      wire: null,
-      baseUrl: "",
-      model: parsed.model ?? parsed.defaultModel ?? FALLBACK_AI_SETTINGS.model,
-      allowedModels: Array.isArray(parsed.allowedModels) && parsed.allowedModels.length
-        ? parsed.allowedModels
-        : FALLBACK_AI_SETTINGS.allowedModels,
+      provider,
+      wire: (parsed.wire ?? preset.wire) as Wire | null,
+      baseUrl: (parsed.baseUrl ?? preset.baseUrl).trim(),
+      model: (parsed.model ?? parsed.defaultModel ?? preset.models[0] ?? "").trim(),
+      allowedModels: Array.isArray(parsed.allowedModels) && parsed.allowedModels.length ? parsed.allowedModels : preset.models,
     };
   } catch {
     return FALLBACK_AI_SETTINGS;
   }
 }
 
-/** The shop's configured model — owners may only override within the built-in allow-list. */
+/** The shop's configured model — owners may override within the provider's allow-list. */
 async function resolveModel(profileModel: string | null | undefined, settings: AiSettings) {
-  if (settings.provider !== "built-in") return settings.model;
   const wanted = (profileModel ?? "").trim();
   if (wanted && settings.allowedModels.includes(wanted)) return wanted;
   return settings.model;
@@ -272,18 +263,7 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
 type ChatMessage = { role: "assistant" | "user"; content: string };
 
 async function callLLM(model: string, messages: ChatMessage[], settings: AiSettings): Promise<string> {
-  if (settings.provider === "built-in") {
-    const { default: ZAI } = await import("z-ai-web-dev-sdk");
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      model: model as never,
-      messages,
-      thinking: { type: "disabled" },
-    });
-    return completion.choices[0]?.message?.content ?? "";
-  }
-
-  // External provider — the first message in `messages` carries the system prompt.
+  // Every provider — the first message in `messages` carries the system prompt.
   const [systemMsg, ...history] = messages;
   const apiKey = (await decryptSecret(await getAiApiKey())) ?? "";
   const result = await callCustomLLM({
