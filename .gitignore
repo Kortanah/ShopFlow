@@ -78,3 +78,8 @@ scripts/blob-shas.txt
 scripts/dispatch-plan.json
 scripts/sync-cursor.txt
 scripts/github-sync-state*
+
+# workspace dispatch tooling
+scripts/build-dispatch.py
+scripts/build-push-plan.py
+scripts/github-push-plan.json
