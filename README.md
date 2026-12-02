@@ -81,5 +81,5 @@ tests                       # test helpers
 
 - Secrets never live in this repository: `.env` and local databases are gitignored, and gateway credentials (Paystack/Stripe/Twilio) are stored encrypted (`enc.v1`) in the database, never in code.
 - The SQLite database file is not committed. A fresh clone creates its own database via `bunx prisma db push`.
-- Binary assets (icons, screenshots, demo images) and the lock files are stored base64-encoded under `assets.b64/` in numbered chunks — `bun install` (postinstall) restores them automatically via `scripts/decode-assets.sh`.
+- Binary assets (icons, screenshots, demo images) and the lock files are tracked natively in git — a fresh clone needs no extra restore step.
 - The default admin portal lives at `/#/admin/login`; shop owners sign in from the main page.

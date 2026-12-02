@@ -78,6 +78,12 @@ scripts/blob-shas.txt
 scripts/dispatch-plan.json
 scripts/sync-cursor.txt
 scripts/github-sync-state*
+scripts/sync-status.json
+scripts/sync-batches.json
+
+# retired b64 mirror scaffolding (real binaries are tracked natively)
+assets.b64/
+scripts/decode-assets.sh
 
 # workspace dispatch tooling
 scripts/build-dispatch.py
