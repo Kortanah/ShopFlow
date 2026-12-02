@@ -71,3 +71,10 @@ db/*.db-journal
 
 # keep the example env file
 !.env.example
+
+# workspace push/sync tooling
+scripts/github-push-plan.json
+scripts/blob-shas.txt
+scripts/dispatch-plan.json
+scripts/sync-cursor.txt
+scripts/github-sync-state*
