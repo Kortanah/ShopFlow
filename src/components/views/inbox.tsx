@@ -292,7 +292,6 @@ function ChatPanel({ convId, convs, onChange, onBack }: { convId: string; convs:
           }
           const mine = m.role === "agent" || m.role === "owner";
           const delivery = String(meta.delivery ?? "");
-          const trace = (meta.trace as { knowledge?: string[]; tools?: { name: string; args: Record<string, unknown>; result: string }[]; model?: string; rounds?: number; latencyMs?: number } | undefined) ?? undefined;
           return (
             <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
               <div className="max-w-[85%] space-y-1">
@@ -315,7 +314,6 @@ function ChatPanel({ convId, convs, onChange, onBack }: { convId: string; convs:
                 <div className={`flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground ${mine ? "justify-end" : ""}`}>
                   <span>{clockTime(m.createdAt)}</span>
                   {mine && delivery && <DeliveryTicks state={delivery} />}
-                  {m.role === "agent" && trace && <WhyBadge trace={trace} handoff={Boolean(meta.handoff)} />}
                 </div>
               </div>
             </div>
@@ -364,43 +362,3 @@ function DeliveryTicks({ state }: { state: string }) {
   return null;
 }
 
-function WhyBadge({
-  trace,
-  handoff,
-}: {
-  trace: { knowledge?: string[]; tools?: { name: string; args: Record<string, unknown>; result: string }[]; model?: string; rounds?: number; latencyMs?: number };
-  handoff: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
-      >
-        {open ? "hide" : "why?"}
-      </button>
-      {open && (
-        <div className="mt-1 w-full rounded-xl border bg-card p-3 text-left text-[11px] leading-relaxed shadow-chunky">
-          <p className="font-bold">Why the agent said this</p>
-          <p className="mt-1 text-muted-foreground">
-            Read: {(trace.knowledge ?? []).join(", ") || "chat history only"} · {trace.model}
-            {trace.rounds ? ` · ${trace.rounds} step${trace.rounds === 1 ? "" : "s"}` : ""}
-            {trace.latencyMs ? ` · ${trace.latencyMs}ms` : ""}
-          </p>
-          {handoff && <p className="mt-1 font-semibold text-marigold-foreground">Handed off to the owner — agent stays silent until handed back.</p>}
-          {(trace.tools ?? []).length > 0 && (
-            <ul className="mt-1.5 space-y-1">
-              {trace.tools!.map((t, i) => (
-                <li key={i} className="rounded-lg bg-muted px-2 py-1">
-                  <span className="font-mono font-bold">{t.name}</span>
-                  <span className="text-muted-foreground"> → {t.result}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </>
-  );
-}

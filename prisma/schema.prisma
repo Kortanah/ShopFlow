@@ -105,6 +105,7 @@ model Shop {
   customers     Customer[]
   ledgerEntries LedgerEntry[]
   withdrawals   Withdrawal[]
+  notifications Notification[]
   payoutMethods PayoutMethod[]
   shopGateways  ShopGateway[]
 }
@@ -298,12 +299,14 @@ model LedgerEntry {
   orderId   String?
   order     Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
   type      String // sale | fee | payout | adjustment
+  status    String  @default("available") // pending (held until an admin releases it) | available | paid_out
   amount    Float // signed: positive credits the shop's balance, negative debits it
   currency  String
   note      String?
   createdAt DateTime @default(now())
 
   @@index([shopId, createdAt])
+  @@index([shopId, status])
 }
 
 // A shop calling for its money: admin reviews, sends it, marks it done.
@@ -357,6 +360,8 @@ model GatewayConfig {
   credentials String    @default("") // encrypted JSON { field: value } per the provider's field schema
   isActive    Boolean   @default(false)
   feePercent  Float? // payment gateways only: platform fee % charged to shops using platform payments
+  countries   String  @default("") // (unused in code yet) deployment-scoped country list
+  priority    Int     @default(100) // (unused in code yet) ordering among gateways
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
@@ -376,3 +381,21 @@ model OutboundMessage {
   deletedAt         DateTime?
 }
 
+// In-app notifications: the bell at the top of the admin and owner apps.
+// audience "admin" rows go to platform admins; audience "shop" rows go to the
+// shop's owners (shopId set). kind drives the icon/label in the bell panel.
+model Notification {
+  id        String    @id @default(cuid())
+  audience  String // admin | shop
+  shopId    String?
+  shop      Shop?     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  kind      String // order_placed | order_paid | withdrawal_requested | ai_error | payment_failed
+  title     String
+  body      String?
+  href      String? // client route (hash) to open on tap, e.g. /app/orders
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([audience, createdAt])
+  @@index([shopId, readAt])
+}

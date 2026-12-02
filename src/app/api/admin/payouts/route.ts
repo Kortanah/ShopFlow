@@ -17,26 +17,32 @@ export async function GET() {
 
   const [shops, entries, withdrawals, active] = await Promise.all([
     db.shop.findMany({ where: { deletedAt: null }, select: { id: true, name: true, slug: true, currency: true, usePlatformPayments: true }, orderBy: { name: "asc" } }),
-    db.ledgerEntry.groupBy({ by: ["shopId", "type"], _sum: { amount: true } }),
+    db.ledgerEntry.groupBy({ by: ["shopId", "type", "status"], _sum: { amount: true } }),
     db.withdrawal.findMany({ where: { shop: { deletedAt: null } }, orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: 60, include: { shop: { select: { name: true, slug: true, currency: true } } } }),
     db.gatewayConfig.findFirst({ where: { kind: "payment", isActive: true }, select: { provider: true, feePercent: true, label: true } }),
   ]);
 
   const perShop = shops.map((s) => {
-    const types = Object.fromEntries(entries.filter((e) => e.shopId === s.id).map((e) => [e.type, e._sum.amount ?? 0]));
-    const balance = (types.sale ?? 0) + (types.fee ?? 0) + (types.payout ?? 0) + (types.adjustment ?? 0);
-    const pending = withdrawals.filter((w) => w.shopId === s.id && w.status === "pending").reduce((sum, w) => sum + w.amount, 0);
+    const rows = entries.filter((e) => e.shopId === s.id);
+    const sum = (type: string, status?: string) =>
+      rows.filter((e) => e.type === type && (!status || e.status === status)).reduce((acc, e) => acc + (e._sum.amount ?? 0), 0);
+    const allWith = (status: string) => rows.filter((e) => e.status === status).reduce((acc, e) => acc + (e._sum.amount ?? 0), 0);
+    const balance = sum("sale") + sum("fee") + sum("payout") + sum("adjustment");
+    const onHold = sum("sale", "pending") + sum("fee", "pending");
+    const pending = withdrawals.filter((w) => w.shopId === s.id && w.status === "pending").reduce((acc, w) => acc + w.amount, 0);
     return {
       id: s.id,
       name: s.name,
       slug: s.slug,
       currency: s.currency,
       usePlatformPayments: s.usePlatformPayments,
-      salesGross: Math.round((types.sale ?? 0) * 100) / 100,
-      fees: Math.round(-(types.fee ?? 0) * 100) / 100,
+      salesGross: Math.round(sum("sale") * 100) / 100,
+      fees: Math.round(-sum("fee") * 100) / 100,
       balance: Math.round(balance * 100) / 100,
+      onHold: Math.round(onHold * 100) / 100,
       pending: Math.round(pending * 100) / 100,
-      owed: Math.round((balance - pending) * 100) / 100,
+      // only money the admin has released (minus queued withdrawals) can go out
+      owed: Math.round((allWith("available") - pending) * 100) / 100,
     };
   });
 

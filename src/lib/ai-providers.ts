@@ -185,6 +185,8 @@ export type CustomLLMOptions = {
   model: string;
   system: string;
   history: HistoryMessage[];
+  /** Per-call abort deadline — the agent pipeline retries with a shorter one. */
+  timeoutMs?: number;
 };
 
 export type CustomLLMResult = { ok: true; content: string } | { ok: false; error: string };
@@ -208,8 +210,9 @@ async function readError(res: Response): Promise<string> {
 
 /** Call a user-configured provider with the chosen wire format. Real HTTP, no simulation. */
 export async function callCustomLLM(opts: CustomLLMOptions): Promise<CustomLLMResult> {
+  const timeoutMs = opts.timeoutMs ?? 60_000;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     let res: Response;
 
@@ -279,7 +282,7 @@ export async function callCustomLLM(opts: CustomLLMOptions): Promise<CustomLLMRe
     return content ? { ok: true, content } : { ok: false, error: "The provider returned an empty completion." };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "request failed";
-    return { ok: false, error: msg.includes("abort") ? "The provider took longer than 60s — check the base URL / server." : `Could not reach the provider — ${msg}` };
+    return { ok: false, error: msg.includes("abort") ? `The provider took longer than ${Math.round(timeoutMs / 1000)}s — check the base URL / server.` : `Could not reach the provider — ${msg}` };
   } finally {
     clearTimeout(timer);
   }

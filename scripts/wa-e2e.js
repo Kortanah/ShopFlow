@@ -9,7 +9,7 @@ async function decryptSecret(value) {
   if (!value.startsWith("enc.v1:")) return value;
   const saltRow = await db.systemSetting.findUnique({ where: { key: "crypto" } });
   const salt = saltRow ? (JSON.parse(saltRow.value).salt ?? "") : "";
-  const secret = process.env.SHOPFLOW_ENCRYPTION_KEY || process.env.SESSION_SECRET || "shopflow-dev-vault-key";
+  const secret = process.env.SHOPFLOW_ENCRYPTION_KEY || process.env.SESSION_SECRET || "shopflow-dev-vault-key — set SHOPFLOW_ENCRYPTION_KEY in production";
   const key = await scrypt(secret, salt, 32);
   const [ivB64, tagB64, dataB64] = value.slice("enc.v1:".length).split(":");
   const dec = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64url"));

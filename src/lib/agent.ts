@@ -3,6 +3,7 @@ import { formatMoney } from "@/lib/locale";
 import { decryptSecret } from "@/lib/crypto";
 import { resolveCollectionGateway } from "@/lib/pay";
 import { callCustomLLM, presetById, type HistoryMessage, type Wire } from "@/lib/ai-providers";
+import { notify } from "@/lib/notify";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -262,7 +263,7 @@ async function executeTool(name: string, args: any, ctx: ToolContext): Promise<s
 
 type ChatMessage = { role: "assistant" | "user"; content: string };
 
-async function callLLM(model: string, messages: ChatMessage[], settings: AiSettings): Promise<string> {
+async function callLLM(model: string, messages: ChatMessage[], settings: AiSettings, timeoutMs = 60_000): Promise<string> {
   // Every provider — the first message in `messages` carries the system prompt.
   const [systemMsg, ...history] = messages;
   const apiKey = (await decryptSecret(await getAiApiKey())) ?? "";
@@ -273,6 +274,7 @@ async function callLLM(model: string, messages: ChatMessage[], settings: AiSetti
     model,
     system: systemMsg?.content ?? "",
     history: history as HistoryMessage[],
+    timeoutMs,
   });
   if (!result.ok) throw new Error(result.error);
   return result.content;
@@ -286,6 +288,14 @@ async function getAiApiKey(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+// The last LLM failure — surfaced to the owner's test chat so a dead provider
+// isn't mistaken for a silent agent. Cleared after five minutes.
+let llmFailure: { provider: string; error: string; at: number } | null = null;
+
+export function getLlmFailure() {
+  return llmFailure && Date.now() - llmFailure.at < 5 * 60_000 ? llmFailure : null;
 }
 
 function extractToolCalls(text: string): { calls: { name: string; args: Record<string, unknown> }[]; remainder: string } {
@@ -348,18 +358,33 @@ export async function runAgent(shopId: string, conversationId: string, opts: { i
   for (let round = 0; round < 3; round++) {
     rounds = round + 1;
     let content = "";
-    for (let attempt = 0; attempt < 2 && !content; attempt++) {
+    let lastError = "";
+    // Silent retries — the customer only ever sees "typing…", never an attempt count.
+    for (let attempt = 0; attempt < 5 && !content; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, Math.min(700 * attempt, 2500)));
       try {
-        content = await callLLM(model, messages, settings);
+        content = await callLLM(model, messages, settings, 30_000);
       } catch (err) {
-        console.error("[agent] LLM call failed", err);
+        lastError = err instanceof Error ? err.message : "unknown error";
+        console.error(`[agent] LLM attempt ${attempt + 1}/5 failed: ${lastError}`);
       }
     }
     if (!content) {
-      reply = "Sorry — I'm having trouble answering right now. Let me get the owner for you.";
+      reply = "Sorry — I'm having a little trouble right now. Let me get the owner to help you.";
       handoff = true;
       if (caps.canHandoff) {
         await executeTool("hand_off_to_owner", { reason: "Agent error — LLM unavailable" }, ctx);
+      }
+      llmFailure = { provider: settings.provider, error: lastError, at: Date.now() };
+      // Log the real failure to the admin side — the customer never sees it.
+      if (!opts.isTest) {
+        await notify({
+          audience: "admin",
+          kind: "ai_error",
+          title: `AI could not reply — ${shop.name}`,
+          body: `Customer ${conversation.customerName}: every retry failed — ${lastError}`,
+          href: "/admin",
+        });
       }
       break;
     }

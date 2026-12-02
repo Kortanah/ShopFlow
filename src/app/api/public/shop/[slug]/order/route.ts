@@ -125,6 +125,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
     });
   if (result instanceof Response) return result;
 
+  // new pay-on-delivery order — tell the shop (paid orders notify when the payment confirms)
+  if (paymentMethod === "on_delivery") {
+    const { notify } = await import("@/lib/notify");
+    await notify({
+      audience: "shop",
+      shopId: shop.id,
+      kind: "order_placed",
+      title: `New order #${result.id.slice(-6).toUpperCase()} — ${shop.currency} ${result.total.toFixed(2)} (pay on delivery)`,
+      body: `${customerName || "A customer"} placed an order and will pay when it arrives.`,
+      href: "/app/orders",
+    });
+  }
+
   // ── remember the customer (name + latest address) for next time ──
   const existing = await db.customer.findFirst({ where: { shopId: shop.id, phone: { in: [contact, digits] } }, select: { id: true } });
   if (existing) {

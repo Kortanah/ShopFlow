@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
+import { notify } from "@/lib/notify";
 
 // Route reads session/DB — never cache.
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   const amount = Math.round(Number(body?.amount ?? 0) * 100) / 100;
   const note = String(body?.note ?? "").trim().slice(0, 300);
 
-  const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { currency: true, usePlatformPayments: true } });
+  const shop = await db.shop.findUnique({ where: { id: ctx.shop.id }, select: { name: true, currency: true, usePlatformPayments: true } });
   if (!shop) return jsonError("Shop not found.", 404);
   if (!shop.usePlatformPayments) return jsonError("Your shop collects payments with its own gateway keys — money goes straight to you, so there's nothing to withdraw here.");
   if (!amount || amount < 1) return jsonError("Enter the amount you want to withdraw.");
@@ -50,13 +51,16 @@ export async function POST(req: Request) {
 
   // compute available the same way the earnings view does
   const [entries, withdrawals] = await Promise.all([
-    db.ledgerEntry.aggregate({ where: { shopId: ctx.shop.id }, _sum: { amount: true } }),
+    // only money the admin has released counts toward what can be withdrawn
+    db.ledgerEntry.aggregate({ where: { shopId: ctx.shop.id, status: "available" }, _sum: { amount: true } }),
     db.withdrawal.aggregate({ where: { shopId: ctx.shop.id, status: "pending" }, _sum: { amount: true } }),
   ]);
   const balance = entries._sum.amount ?? 0;
   const pending = withdrawals._sum.amount ?? 0;
   const available = Math.round((balance - pending) * 100) / 100;
   if (amount > available) return jsonError(`You can withdraw up to ${available.toFixed(2)} ${shop.currency} right now.`);
+
+  await notify({ audience: "admin", kind: "withdrawal_requested", title: `${shop.name} requested a withdrawal — ${shop.currency} ${amount.toFixed(2)}`, body: "Review it in the Payouts tab.", href: "/admin" });
 
   const [withdrawal] = await Promise.all([
     db.withdrawal.create({

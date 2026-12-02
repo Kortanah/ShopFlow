@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { platformFee } from "@/lib/paystack";
 import { isCollectable, PROVIDER_LABEL, type CollectableProvider } from "@/lib/collectors";
+import { notify } from "@/lib/notify";
 
 /**
  * Which gateway secret charges this shop's customers, in priority order:
@@ -88,10 +89,10 @@ export async function resolveCollectionGateway(
  * the platform ledger.
  */
 export async function fulfillPaidOrder(orderId: string, paidAt: Date): Promise<{ paid: boolean; scope: "platform" | "shop" | null }> {
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const order = await tx.order.findFirst({
       where: { id: orderId, deletedAt: null },
-      select: { id: true, shopId: true, total: true, paymentStatus: true, paymentMethod: true, paystackRef: true, shop: { select: { usePlatformPayments: true, currency: true } } },
+      select: { id: true, shopId: true, total: true, paymentStatus: true, paymentMethod: true, paystackRef: true, shop: { select: { name: true, slug: true, usePlatformPayments: true, currency: true } } },
     });
     if (!order) return { paid: false, scope: null };
     if (order.paymentStatus === "paid") return { paid: true, scope: order.paymentMethod?.endsWith(":platform") ? "platform" : "shop" };
@@ -104,14 +105,46 @@ export async function fulfillPaidOrder(orderId: string, paidAt: Date): Promise<{
       const active = await tx.gatewayConfig.findFirst({ where: { kind: "payment", isActive: true } });
       const fee = platformFee(order.total, active?.feePercent ?? null);
       await tx.ledgerEntry.createMany({
+        // held until an admin releases them — the shop can then withdraw
         data: [
-          { shopId: order.shopId, orderId: order.id, type: "sale", amount: order.total, currency: order.shop.currency, note: `Order ${order.id.slice(-6).toUpperCase()} paid via ${providerLabel}` },
-          ...(fee > 0 ? [{ shopId: order.shopId, orderId: order.id, type: "fee", amount: -fee, currency: order.shop.currency, note: `Platform fee ${active?.feePercent}%` }] : []),
+          { shopId: order.shopId, orderId: order.id, type: "sale", status: "pending", amount: order.total, currency: order.shop.currency, note: `Order ${order.id.slice(-6).toUpperCase()} paid via ${providerLabel}` },
+          ...(fee > 0 ? [{ shopId: order.shopId, orderId: order.id, type: "fee", status: "pending", amount: -fee, currency: order.shop.currency, note: `Platform fee ${active?.feePercent}%` }] : []),
         ],
       });
     }
-    return { paid: true, scope: platformCollected ? "platform" : "shop" };
+    return {
+      paid: true,
+      scope: platformCollected ? "platform" : "shop",
+      shopId: order.shopId,
+      shopName: order.shop.name,
+      currency: order.shop.currency,
+      total: order.total,
+      ref: order.id.slice(-6).toUpperCase(),
+      providerLabel,
+    };
   });
+
+  if (result.paid && result.ref) {
+    // best-effort notifications (outside the money transaction)
+    await notify({
+      audience: "shop",
+      shopId: result.shopId,
+      kind: "order_paid",
+      title: `Paid order #${result.ref} — ${result.currency} ${result.total.toFixed(2)}`,
+      body: `Payment received via ${result.providerLabel}.${result.scope === "platform" ? " The money is on your balance once the platform releases it." : ""}`,
+      href: "/app/orders",
+    });
+    if (result.scope === "platform") {
+      await notify({
+        audience: "admin",
+        kind: "order_paid",
+        title: `${result.shopName} — paid order #${result.ref} (${result.currency} ${result.total.toFixed(2)})`,
+        body: "Money arrived in the platform's gateway account. The shop's share (minus the fee) is on hold until you release it in the Ledger.",
+        href: "/admin",
+      });
+    }
+  }
+  return { paid: result.paid, scope: result.scope === "platform" ? "platform" : result.scope === "shop" ? "shop" : null };
 }
 
 /** Find a pay-now order by its gateway reference (works for every provider). */

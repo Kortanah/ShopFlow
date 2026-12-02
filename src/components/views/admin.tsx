@@ -18,10 +18,11 @@ import { navigate } from "@/lib/router";
 import { useSession } from "@/components/session";
 import { toast } from "sonner";
 import {
-  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Search, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle, Banknote } from "lucide-react";
+  Activity, AppWindow, Bot, CheckCircle2, CreditCard, KeyRound, Landmark, LayoutDashboard, Loader2, LockKeyhole, Menu, MessageSquare, MessageSquareText, Package, Pencil, Plus, RefreshCw, RotateCcw, Search, Settings, ShieldCheck, Store, Trash2, TriangleAlert, Users, X, XCircle, Banknote } from "lucide-react";
 import { AI_PRESETS } from "@/lib/ai-providers";
 import { GATEWAY_PRESETS } from "@/lib/gateways";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { NotificationBell } from "@/components/notification-bell";
 
 type AdminAiConfig = {
   provider: string;
@@ -60,6 +61,7 @@ const ADMIN_TABS = [
   { key: "meta", label: "Meta app", icon: AppWindow },
   { key: "gateways", label: "Integrations", icon: KeyRound },
   { key: "payouts", label: "Payouts", icon: Banknote },
+  { key: "ledger", label: "Ledger", icon: Landmark },
   { key: "events", label: "Events", icon: Activity },
   { key: "data", label: "Data", icon: Package },
   { key: "trash", label: "Trash", icon: Trash2 },
@@ -191,6 +193,7 @@ export function AdminView() {
             <RefreshCw className="size-3.5" />
             <span className="max-sm:hidden">Refresh</span>
           </Button>
+          <NotificationBell />
           <ThemeToggle />
         </header>
 
@@ -209,6 +212,7 @@ export function AdminView() {
             <TabsContent value="meta" forceMount className="data-[state=inactive]:hidden"><MetaTab /></TabsContent>
             <TabsContent value="gateways" forceMount className="data-[state=inactive]:hidden"><GatewaysTab /></TabsContent>
             <TabsContent value="payouts" forceMount className="data-[state=inactive]:hidden"><PayoutsTab /></TabsContent>
+            <TabsContent value="ledger" forceMount className="data-[state=inactive]:hidden"><LedgerTab /></TabsContent>
             <TabsContent value="events" forceMount className="data-[state=inactive]:hidden"><EventsTab /></TabsContent>
             <TabsContent value="data" forceMount className="data-[state=inactive]:hidden"><DataTab /></TabsContent>
             <TabsContent value="trash" forceMount className="data-[state=inactive]:hidden"><TrashTab /></TabsContent>
@@ -1721,9 +1725,142 @@ function PlatformTab() {
 
 type PayoutsData = {
   gateway: { provider: string; label: string; feePercent: number | null } | null;
-  shops: { id: string; name: string; slug: string; currency: string; usePlatformPayments: boolean; salesGross: number; fees: number; balance: number; pending: number; owed: number }[];
+  shops: { id: string; name: string; slug: string; currency: string; usePlatformPayments: boolean; salesGross: number; fees: number; balance: number; onHold: number; pending: number; owed: number }[];
   withdrawals: { id: string; shop: string; slug: string; amount: number; currency: string; status: string; details: { type?: string; holderName?: string; bankName?: string; accountNumber?: string; accountName?: string; network?: string; phoneNumber?: string; mobileMoney?: string; note?: string } | null; adminNote: string | null; createdAt: string; processedAt: string | null }[];
 };
+
+/** ── Admin Ledger tab: every ledger entry — money in, money out, fees, holds ── */
+
+type LedgerEntryRow = { id: string; type: string; status: string; amount: number; currency: string; note: string | null; createdAt: string; shop: { name: string; slug: string } };
+
+function LedgerTab() {
+  const [data, setData] = useState<{ summary: { totalIn: number; totalOut: number; fees: number; held: number }; entries: LedgerEntryRow[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState("");
+  const [typeF, setTypeF] = useState("all");
+  const [statusF, setStatusF] = useState("all");
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api.get("/api/admin/ledger"));
+    } catch {
+      toast.error("Could not load the ledger");
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function release(ids: string[]) {
+    setBusy(true);
+    try {
+      const res = await api.post<{ released: number }>("/api/admin/ledger", { action: "release", ids });
+      toast.success(`Released ${res.released} ${res.released === 1 ? "entry" : "entries"} — the shop can withdraw that money now`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Release failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) return <div className="grid h-64 place-items-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>;
+
+  const f = q.trim().toLowerCase();
+  const rows = data.entries.filter(
+    (e) => (typeF === "all" || e.type === typeF) && (statusF === "all" || e.status === statusF) && (!f || [e.note ?? "", e.shop.name, e.type, e.status].join(" ").toLowerCase().includes(f))
+  );
+  const pendingIds = rows.filter((e) => e.status === "pending").map((e) => e.id);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h3 className="font-heading text-lg font-bold">Transaction ledger</h3>
+        <p className="text-sm text-muted-foreground">
+          Every movement of money through the platform — payments in, fees kept, payouts sent. Platform-collected payments land on hold; release them
+          here and the shop can withdraw.
+        </p>
+      </div>
+
+      {/* Totals */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Money in (customers)</p>
+          <p className="mt-1 font-heading text-xl font-bold text-canopy">{money(data.summary.totalIn)}</p>
+        </Card>
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Money out (payouts)</p>
+          <p className="mt-1 font-heading text-xl font-bold text-destructive">{money(data.summary.totalOut)}</p>
+        </Card>
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Platform fees kept</p>
+          <p className="mt-1 font-heading text-xl font-bold">{money(data.summary.fees)}</p>
+        </Card>
+        <Card className="rounded-2xl border-2 p-5 shadow-chunky">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">On hold (not withdrawable)</p>
+          <p className="mt-1 font-heading text-xl font-bold text-marigold-foreground">{money(data.summary.held)}</p>
+        </Card>
+      </div>
+
+      <div className="overflow-hidden rounded-3xl border-2 bg-card shadow-chunky">
+        <p className="border-b bg-sidebar px-5 py-3 font-heading font-bold">Ledger entries ({rows.length})</p>
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
+          <TableFilter value={q} onChange={setQ} placeholder="Filter by shop, note or type…" label="Filter ledger" />
+          <ChipFilter options={["sale", "fee", "payout", "adjustment"]} value={typeF} onChange={setTypeF} label="Filter ledger by type" />
+          <ChipFilter options={["pending", "available"]} value={statusF} onChange={setStatusF} label="Filter ledger by status" />
+          {pendingIds.length > 0 && (
+            <Button size="sm" className="ml-auto gap-1.5 bg-canopy text-canopy-foreground hover:bg-canopy/90" disabled={busy} onClick={() => release(pendingIds)}>
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Banknote className="size-3.5" />}
+              Release all on hold ({pendingIds.length})
+            </Button>
+          )}
+        </div>
+        <div className="thin-scroll max-h-[32rem] overflow-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>When</TableHead>
+                <TableHead>Shop</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-24" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((e) => (
+                <TableRow key={e.id}>
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{timeAgo(e.createdAt)}</TableCell>
+                  <TableCell className="text-sm font-medium">{e.shop.name}</TableCell>
+                  <TableCell className="max-w-72 truncate text-xs text-muted-foreground">{e.note ?? "—"}</TableCell>
+                  <TableCell className={`whitespace-nowrap text-right font-mono text-sm font-bold ${e.amount >= 0 ? "text-canopy" : "text-destructive"}`}>
+                    {e.amount >= 0 ? "+" : ""}{money(e.amount, e.currency)}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={`rounded-full px-2 py-0 text-[10px] ${e.status === "pending" ? "border-transparent bg-marigold text-marigold-foreground" : ""}`}>
+                      {e.status === "pending" ? "on hold" : "available"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {e.status === "pending" && (
+                      <Button size="sm" variant="outline" className="h-8 bg-card" disabled={busy} onClick={() => release([e.id])}>
+                        Release
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {rows.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">{q || typeF !== "all" || statusF !== "all" ? "Nothing matches the filter." : "No ledger entries yet."}</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function PayoutsTab() {
   const [data, setData] = useState<PayoutsData | null>(null);
@@ -1800,6 +1937,7 @@ function PayoutsTab() {
               <TableHead>Shop</TableHead>
               <TableHead className="text-right">Sales</TableHead>
               <TableHead className="text-right">Fees</TableHead>
+              <TableHead className="text-right">On hold</TableHead>
               <TableHead className="text-right">Pending</TableHead>
               <TableHead className="text-right">Available</TableHead>
             </TableRow>
@@ -1813,6 +1951,7 @@ function PayoutsTab() {
                 </TableCell>
                 <TableCell className="text-right">{money(s.salesGross, s.currency)}</TableCell>
                 <TableCell className="text-right text-muted-foreground">{s.fees ? money(s.fees, s.currency) : "—"}</TableCell>
+                <TableCell className="text-right text-marigold-foreground">{s.onHold ? money(s.onHold, s.currency) : "—"}</TableCell>
                 <TableCell className="text-right">{s.pending ? money(s.pending, s.currency) : "—"}</TableCell>
                 <TableCell className="text-right font-heading font-bold">{money(s.owed, s.currency)}</TableCell>
               </TableRow>

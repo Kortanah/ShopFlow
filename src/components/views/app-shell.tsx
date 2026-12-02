@@ -8,6 +8,8 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { Wordmark, LogoMark } from "@/components/brand";
 import { useSession } from "@/components/session";
 import { api } from "@/lib/client";
+import { toast } from "sonner";
+import { NotificationBell } from "@/components/notification-bell";
 import { navigate } from "@/lib/router";
 import {
   LayoutDashboard,
@@ -26,6 +28,7 @@ import {
   ExternalLink,
   BookOpen,
   Boxes,
+  Download,
 } from "lucide-react";
 import { DashboardView } from "@/components/views/dashboard";
 import { InboxView } from "@/components/views/inbox";
@@ -194,6 +197,8 @@ export function AppShell({ route }: { route: string }) {
             View shop
           </Button>
           <AgentStatusChip enabled={dash?.stats.agentEnabled ?? false} />
+          <NotificationBell />
+          <InstallAppButton />
           <ThemeToggle />
         </header>
 
@@ -283,6 +288,47 @@ function AgentStatusChip({ enabled }: { enabled: boolean }) {
 }
 
 /** CSS-driven dark mode toggle — no hydration state needed. */
+/** "Install app" — put the dashboard on the owner's phone home screen (PWA). */
+function InstallAppButton() {
+  const [promptEvent, setPromptEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const [hint, setHint] = useState(false);
+
+  useEffect(() => {
+    const standalone = window.matchMedia("(display-mode: standalone)").matches;
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setPromptEvent(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    // iOS and older browsers never fire the event — offer the manual steps instead
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time capability probe
+    if (!standalone) setHint(true);
+    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+  }, []);
+
+  if (!promptEvent && typeof window !== "undefined" && window.matchMedia("(display-mode: standalone)").matches) return null;
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="hidden gap-2 sm:inline-flex"
+      aria-label="Install the app on your phone"
+      onClick={async () => {
+        if (promptEvent) {
+          setPromptEvent(null);
+          await promptEvent.prompt();
+        } else {
+          toast.info("To put your dashboard on your phone: open the browser menu and choose \u201CAdd to Home Screen\u201D / \u201CInstall app\u201D.");
+        }
+      }}
+    >
+      <Download className="size-3.5" />
+      <span className="max-md:hidden">Install app</span>
+    </Button>
+  );
+}
+
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   return (

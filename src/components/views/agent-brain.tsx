@@ -11,7 +11,7 @@ import { BotMascot } from "@/components/brand";
 import { api, ApiError } from "@/lib/client";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Bot, Loader2, Plus, RotateCcw, Save, Send, Sparkles, Trash2, Wrench } from "lucide-react";
+import { Bot, Loader2, Plus, RotateCcw, Save, Send, Sparkles, Trash2 } from "lucide-react";
 
 type Profile = {
   enabled: boolean;
@@ -321,35 +321,21 @@ function TestChat({ enabled }: { enabled: boolean }) {
           )}
           {msgs.map((m, i) =>
             m.role === "customer" ? (
-              <div key={i} className="flex justify-start">
-                <div className="max-w-[85%] rounded-2xl rounded-bl-md border bg-card px-4 py-2.5 text-sm break-words shadow-chunky">{m.content}</div>
+              // the person chatting sits on the right, the AI replies on the left
+              <div key={i} className="flex justify-end">
+                <div className="max-w-[85%] rounded-2xl rounded-br-md border bg-card px-4 py-2.5 text-sm break-words shadow-chunky">{m.content}</div>
               </div>
             ) : (
-              <div key={i} className="flex justify-end">
-                <div className="max-w-[85%] space-y-1">
-                  <div className={`rounded-2xl rounded-br-md px-4 py-2.5 text-sm break-words shadow-chunky ${m.handoff ? "bg-marigold text-marigold-foreground" : "bg-canopy text-canopy-foreground"}`}>
-                    {m.content}
-                  </div>
-                  {(m.trace?.tools?.length || m.trace?.knowledge?.length || m.handoff) && (
-                    <div className="flex flex-wrap justify-end gap-1">
-                      {m.handoff && <span className="rounded-full bg-marigold/20 px-2 py-0.5 text-[10px] font-bold text-marigold-foreground dark:text-marigold">hand-off</span>}
-                      {(m.trace?.knowledge ?? []).map((k) => (
-                        <span key={k} className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">📚 {k}</span>
-                      ))}
-                      {(m.trace?.tools ?? []).map((t, j) => (
-                        <span key={j} className="inline-flex items-center gap-1 rounded-full bg-canopy/10 px-2 py-0.5 text-[10px] font-semibold text-canopy">
-                          <Wrench className="size-2.5" /> {t.name}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+              <div key={i} className="flex justify-start">
+                <div className={`max-w-[85%] rounded-2xl rounded-bl-md px-4 py-2.5 text-sm break-words shadow-chunky ${m.handoff ? "bg-marigold text-marigold-foreground" : "bg-canopy text-canopy-foreground"}`}>
+                  {m.content}
                 </div>
               </div>
             )
           )}
           {busy && (
-            <div className="flex justify-end">
-              <div className="flex items-center gap-2 rounded-2xl rounded-br-md bg-canopy/70 px-4 py-2.5 text-sm text-canopy-foreground">
+            <div className="flex justify-start">
+              <div className="flex items-center gap-2 rounded-2xl rounded-bl-md bg-canopy/70 px-4 py-2.5 text-sm text-canopy-foreground">
                 <Bot className="size-3.5 animate-pulse" /> thinking…
               </div>
             </div>

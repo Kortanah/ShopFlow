@@ -69,7 +69,7 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   const [detail, setDetail] = useState<PublicProduct | null>(null);
   const [checkoutMode, setCheckoutMode] = useState<"choose" | "app" | "done" | "verify" | null>(null);
   const [verifyRef, setVerifyRef] = useState<string | null>(null);
-  const [orderResult, setOrderResult] = useState<{ ref: string; total: number; message: string } | null>(null);
+  const [orderResult, setOrderResult] = useState<{ ref: string; total: number; message: string; paid?: boolean } | null>(null);
   const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [installHint, setInstallHint] = useState(false);
 
@@ -729,8 +729,8 @@ function CheckoutSheet({
   cartTotal: number;
   cartCount: number;
   checkout: CheckoutInfo | null;
-  orderResult: { ref: string; total: number; message: string } | null;
-  setOrderResult: (r: { ref: string; total: number; message: string } | null) => void;
+  orderResult: { ref: string; total: number; message: string; paid?: boolean } | null;
+  setOrderResult: (r: { ref: string; total: number; message: string; paid?: boolean } | null) => void;
   clearCart: () => void;
   waOrderLink: () => string;
   telegramLink: () => string;
@@ -817,7 +817,7 @@ function CheckoutSheet({
         setVerifyMessage(res.message);
         if (res.paid) {
           setVerifyState("paid");
-          setOrderResult({ ref: verifyRef.slice(-6).toUpperCase(), total: res.total ?? cartTotal, message: res.message });
+          setOrderResult({ ref: verifyRef.slice(-6).toUpperCase(), total: res.total ?? cartTotal, message: res.message, paid: true });
           setMode("done");
         } else {
           setVerifyState("failed");
@@ -832,6 +832,29 @@ function CheckoutSheet({
       dead = true;
     };
   }, [mode, verifyRef, shop.slug, setMode, setOrderResult, cartTotal]);
+
+  // payment confirmed: clear the cart, then glide the customer back to the shop
+  const [countdown, setCountdown] = useState<number | null>(null);
+  useEffect(() => {
+    if (mode !== "done" || !orderResult?.paid) return;
+    clearCart();
+    setCountdown(10);
+    const t = window.setInterval(() => {
+      setCountdown((c) => {
+        if (c === null) {
+          window.clearInterval(t);
+          return null;
+        }
+        if (c <= 1) {
+          window.clearInterval(t);
+          setMode(null);
+          return null;
+        }
+        return c - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [mode, orderResult, clearCart, setMode]);
 
   /** Check the phone looks like a real number before moving on. */
   function phoneOk(): string | null {
@@ -909,18 +932,41 @@ function CheckoutSheet({
           <>
             <SheetHeader className="px-0 pt-2 pb-2">
               <SheetTitle className="flex items-center gap-2 font-heading">
-                <CheckCircle2 className="size-5 text-canopy" /> Order {orderResult.ref} placed
+                <CheckCircle2 className="size-5 text-canopy" /> Order #{orderResult.ref} {orderResult.paid ? "paid" : "placed"}
               </SheetTitle>
             </SheetHeader>
-            <div className="space-y-3 text-sm">
-              <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">{orderResult.message}</p>
-              <div className="flex items-center justify-between border-t pt-3">
-                <span className="text-muted-foreground">Order total</span>
-                <span className="font-heading text-xl font-bold">{money(orderResult.total, shop.currency)}</span>
+            <div className="space-y-4 text-sm">
+              <div className="flex flex-col items-center gap-1.5 rounded-2xl border-2 bg-secondary/40 px-4 py-6 text-center">
+                <CheckCircle2 className="size-10 text-canopy" />
+                <p className="mt-1 font-heading text-lg font-bold">
+                  {orderResult.paid ? "Thank you — your payment went through!" : "Your order is in."}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {orderResult.paid ? `${shop.name} has your order and it's on its way.` : "You'll pay when your order arrives."}
+                </p>
+                <p className="mt-2 font-heading text-2xl font-bold">{money(orderResult.total, shop.currency)}</p>
               </div>
-              <Button className="w-full text-white" style={{ background: accent }} onClick={() => setMode(null)}>
-                Keep browsing
-              </Button>
+              <p className="rounded-xl bg-secondary px-3 py-2.5 leading-relaxed text-secondary-foreground">{orderResult.message}</p>
+              {orderResult.paid && countdown !== null && (
+                <p className="text-center text-xs text-muted-foreground">Taking you back to the shop in {countdown}s…</p>
+              )}
+              <div className="flex gap-2">
+                <Button
+                  className="flex-1 text-white"
+                  style={{ background: accent }}
+                  onClick={() => {
+                    clearCart();
+                    setMode(null);
+                  }}
+                >
+                  {orderResult.paid ? "Back to the shop" : "Keep browsing"}
+                </Button>
+                {orderResult.paid && countdown !== null && (
+                  <Button variant="outline" className="bg-card" onClick={() => setCountdown(null)}>
+                    Stay
+                  </Button>
+                )}
+              </div>
             </div>
           </>
         ) : mode === "app" && step === "howto" ? (

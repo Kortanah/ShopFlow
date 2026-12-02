@@ -19,8 +19,8 @@ type Earnings = {
   currency: string;
   usePlatformPayments: boolean;
   payoutMethods: PayoutMethod[] | null;
-  totals: { salesGross: number; fees: number; paidOut: number; pending: number; available: number };
-  entries: { id: string; type: string; amount: number; currency: string; note: string | null; createdAt: string }[];
+  totals: { salesGross: number; fees: number; paidOut: number; pending: number; onHold: number; available: number };
+  entries: { id: string; type: string; status?: string; amount: number; currency: string; note: string | null; createdAt: string }[];
   withdrawals: { id: string; amount: number; currency: string; status: string; adminNote: string | null; createdAt: string; processedAt: string | null }[];
 };
 
@@ -130,9 +130,15 @@ export function WalletView() {
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
               <span>Sales {money(t.salesGross, data.currency)}</span>
               <span>Platform fees {money(t.fees, data.currency)}</span>
+              {t.onHold > 0 && <span className="font-semibold text-marigold-foreground">Waiting for release {money(t.onHold, data.currency)}</span>}
               {t.pending > 0 && <span>Processing {money(t.pending, data.currency)}</span>}
               {t.paidOut > 0 && <span>Paid out {money(t.paidOut, data.currency)}</span>}
             </div>
+            {t.onHold > 0 && (
+              <p className="rounded-xl border border-marigold/40 bg-marigold/10 px-3 py-2 text-xs leading-relaxed text-marigold-foreground">
+                {money(t.onHold, data.currency)} arrived but is held until the platform releases it — you&apos;ll get a notification when it&apos;s ready.
+              </p>
+            )}
           </div>
           <Button className="w-full gap-2 bg-canopy text-canopy-foreground hover:bg-canopy/90" onClick={() => setOpen(true)} disabled={t.available <= 0}>
             <PiggyBank className="size-4" /> Request withdrawal
@@ -180,7 +186,12 @@ export function WalletView() {
                     {incoming ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold capitalize">{e.type}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold capitalize">{e.type}</span>
+                      {e.status === "pending" && (
+                        <Badge variant="outline" className="shrink-0 rounded-full border-transparent bg-marigold px-1.5 py-0 text-[9px] text-marigold-foreground">held</Badge>
+                      )}
+                    </span>
                     <span className="block truncate text-xs text-muted-foreground">{e.note ?? "—"} · {timeAgo(e.createdAt)}</span>
                   </span>
                   <span className={`shrink-0 font-mono text-sm font-bold ${incoming ? "text-canopy" : "text-destructive"}`}>

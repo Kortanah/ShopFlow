@@ -26,7 +26,9 @@ export async function GET() {
   const fees = -entries.filter((e) => e.type === "fee").reduce((s, e) => s + e.amount, 0);
   const paidOut = -entries.filter((e) => e.type === "payout").reduce((s, e) => s + e.amount, 0);
   const pending = withdrawals.filter((w) => w.status === "pending").reduce((s, w) => s + w.amount, 0);
-  const available = Math.max(0, Math.round((salesGross - fees - paidOut - pending) * 100) / 100);
+  // money the admin hasn't released yet — on the balance, but not withdrawable
+  const onHold = entries.filter((e) => e.status === "pending").reduce((s, e) => s + e.amount, 0);
+  const available = Math.max(0, Math.round((salesGross - fees - paidOut - pending - onHold) * 100) / 100);
 
   return Response.json({
     currency: shop.currency,
@@ -36,8 +38,8 @@ export async function GET() {
       id: m.id, type: m.type, holderName: m.holderName, bankName: m.bankName, accountNumber: m.accountNumber,
       network: m.network, phoneNumber: m.phoneNumber, isDefault: m.isDefault,
     })),
-    totals: { salesGross: Math.round(salesGross * 100) / 100, fees: Math.round(fees * 100) / 100, paidOut: Math.round(paidOut * 100) / 100, pending: Math.round(pending * 100) / 100, available },
-    entries: entries.map((e) => ({ id: e.id, type: e.type, amount: e.amount, currency: e.currency, note: e.note, createdAt: e.createdAt })),
+    totals: { salesGross: Math.round(salesGross * 100) / 100, fees: Math.round(fees * 100) / 100, paidOut: Math.round(paidOut * 100) / 100, pending: Math.round(pending * 100) / 100, onHold: Math.round(onHold * 100) / 100, available },
+    entries: entries.map((e) => ({ id: e.id, type: e.type, status: e.status, amount: e.amount, currency: e.currency, note: e.note, createdAt: e.createdAt })),
     withdrawals: withdrawals.map((w) => ({ id: w.id, amount: w.amount, currency: w.currency, status: w.status, adminNote: w.adminNote, createdAt: w.createdAt, processedAt: w.processedAt })),
   });
 }

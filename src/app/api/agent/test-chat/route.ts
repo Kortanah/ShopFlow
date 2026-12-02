@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { requireShopContext, jsonError } from "@/lib/auth";
-import { runAgent } from "@/lib/agent";
+import { runAgent, getLlmFailure } from "@/lib/agent";
 import { sendOutbound } from "@/lib/whatsapp";
 
 // Route reads session/DB — never cache.
@@ -46,7 +46,22 @@ export async function POST(req: Request) {
     meta: { trace: run.trace, handoff: run.handoff },
   });
 
-  return Response.json({ conversationId: test.id, reply: run.reply, trace: run.trace, handoff: run.handoff, messageId: message.id });
+  // when the AI provider is the problem, say so — the owner can then ping the
+  // platform admin instead of wondering why the bot "doesn't respond"
+  const failure = getLlmFailure();
+  const providerError =
+    run.trace.rounds > 0 && /trouble answering/i.test(run.reply) && failure
+      ? { provider: failure.provider, error: failure.error }
+      : null;
+
+  return Response.json({
+    conversationId: test.id,
+    reply: run.reply,
+    trace: run.trace,
+    handoff: run.handoff,
+    providerError,
+    messageId: message.id,
+  });
 }
 
 /** Reset the test chat. */
