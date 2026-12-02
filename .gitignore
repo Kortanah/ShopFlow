@@ -68,3 +68,6 @@ prompt
 # local databases (recreate with: bunx prisma db push)
 db/*.db
 db/*.db-journal
+
+# keep the example env file
+!.env.example
