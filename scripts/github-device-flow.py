@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = "/home/z/my-project"
-STATE = os.path.join(ROOT, ".github-device.json")
+STATE = os.path.join(ROOT, "scripts", "github-device-state.json")
 TOKEN = os.path.join(ROOT, ".github-token")
 CLIENT_ID = "178c6fc778ccc68e1d6a"  # GitHub CLI's public client id
 SCOPE = "repo"

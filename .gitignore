@@ -90,3 +90,4 @@ scripts/github-push-plan.json
 # github device-flow state + token (never commit)
 .github-token
 .github-device.json
+scripts/github-device-state.json
