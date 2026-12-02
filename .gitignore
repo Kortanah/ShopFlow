@@ -83,3 +83,10 @@ scripts/github-sync-state*
 scripts/build-dispatch.py
 scripts/build-push-plan.py
 scripts/github-push-plan.json
+
+# git deploy key for GitHub sync (never commit)
+.ssh-deploy/
+
+# github device-flow state + token (never commit)
+.github-token
+.github-device.json
