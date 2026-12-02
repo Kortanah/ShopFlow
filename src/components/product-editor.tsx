@@ -80,7 +80,6 @@ export function ProductEditor({
 
   useEffect(() => {
     void fetchImageLimits().then(setLimits);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (editing === "new") setForm({ name: "", price: "", stock: "20", category: "", description: "", images: [], active: true });
     else if (p)
       setForm({

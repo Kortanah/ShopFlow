@@ -67,8 +67,13 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [detail, setDetail] = useState<PublicProduct | null>(null);
-  const [checkoutMode, setCheckoutMode] = useState<"choose" | "app" | "done" | "verify" | null>(null);
-  const [verifyRef, setVerifyRef] = useState<string | null>(null);
+  // Coming back from the gateway: /s/<slug>?pay=<reference> — confirm the charge
+  // once, then clean the URL so a refresh doesn't re-verify. The ref is read as
+  // lazy initial state (the mini shop mounts client-side after hydration); a
+  // mount effect below just scrubs it from the URL.
+  const payRef = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("pay") : null;
+  const [checkoutMode, setCheckoutMode] = useState<"choose" | "app" | "done" | "verify" | null>(payRef ? "verify" : null);
+  const [verifyRef] = useState<string | null>(payRef);
   const [orderResult, setOrderResult] = useState<{ ref: string; total: number; message: string; paid?: boolean } | null>(null);
   const [installEvent, setInstallEvent] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [installHint, setInstallHint] = useState(false);
@@ -78,20 +83,14 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
   // Tracks which cart key has been (re)loaded, so the persist effect never
   // writes the previous shop's cart — or an empty one — under a new key.
   const loadedKey = useRef<string | null>(null);
-  // Coming back from the gateway: /s/<slug>?pay=<reference> — confirm the charge
-  // once, then clean the URL so a refresh doesn't re-verify.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const ref = params.get("pay");
-    if (ref) {
-      setVerifyRef(ref);
-      setCheckoutMode("verify");
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.delete("pay");
-        window.history.replaceState({}, "", url.pathname + url.hash + url.search);
-      } catch { /* older browsers */ }
-    }
+    if (!params.get("pay")) return;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("pay");
+      window.history.replaceState({}, "", url.pathname + url.hash + url.search);
+    } catch { /* older browsers */ }
   }, []);
 
   useEffect(() => {
@@ -542,7 +541,7 @@ export function MiniShopView({ slug: slugParam }: { slug: string }) {
       />
 
       {/* Product detail — big view with swipeable photo gallery */}
-      <ProductDetail product={detail} accent={accent} currency={shop.currency} onClose={() => setDetail(null)} onAdd={(p) => {
+      <ProductDetail key={detail?.id ?? "none"} product={detail} accent={accent} currency={shop.currency} onClose={() => setDetail(null)} onAdd={(p) => {
         setCart((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + 1 }));
         toast.success(`${p.name} added`);
         setDetail(null);
@@ -605,9 +604,6 @@ function ProductDetail({
 }) {
   const [slide, setSlide] = useState(0);
   const images = product ? (product.images.length ? product.images : product.imageUrl ? [product.imageUrl] : []) : [];
-  useEffect(() => {
-    setSlide(0);
-  }, [product?.id]);
 
   if (!product) return null;
 

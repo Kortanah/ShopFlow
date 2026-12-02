@@ -36,7 +36,6 @@ function useSubdomainShop(): { checking: boolean; slug: string | null } {
 
     const host = window.location.hostname.toLowerCase();
     if (!hostHasSubdomain(host)) return;
-    setState({ checking: true, slug: null });
     api
       .get<{ slug: string | null }>(`/api/public/shop-by-host?host=${encodeURIComponent(host)}`)
       .then((res) => setState({ checking: false, slug: res.slug }))
